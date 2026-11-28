@@ -5,6 +5,9 @@ on:
   workflow_dispatch:
 permissions:
   contents: write
+concurrency:
+  group: build
+  cancel-in-progress: true
 jobs:
   windows:
     runs-on: windows-latest
@@ -12,6 +15,9 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: { python-version: '3.12' }
+      - name: Unpack the code
+        shell: bash
+        run: python -c "import zipfile; zipfile.ZipFile('Rod_Terminal_v14.zip').extractall('.')" && cp -r Rod_Terminal/. . && rm -rf Rod_Terminal
       - run: pip install -r requirements.txt pywebview pyinstaller
       - name: Build app
         shell: cmd
@@ -29,6 +35,9 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: { python-version: '3.12' }
+      - name: Unpack the code
+        shell: bash
+        run: python -c "import zipfile; zipfile.ZipFile('Rod_Terminal_v14.zip').extractall('.')" && cp -r Rod_Terminal/. . && rm -rf Rod_Terminal
       - run: pip install -r requirements.txt pyinstaller
 
       - run: python -m PyInstaller --noconfirm --clean --name RodTerminal --add-data "web:web" --add-data "assets:assets" --collect-all yfinance --hidden-import scipy.special._cdflib --hidden-import scipy.optimize --hidden-import scipy.stats run.py
@@ -41,6 +50,9 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: { python-version: '3.12' }
+      - name: Unpack the code
+        shell: bash
+        run: python -c "import zipfile; zipfile.ZipFile('Rod_Terminal_v14.zip').extractall('.')" && cp -r Rod_Terminal/. . && rm -rf Rod_Terminal
       - run: pip install -r requirements.txt pyinstaller
       - run: python -m PyInstaller --noconfirm --clean --name RodTerminal --add-data "web:web" --add-data "assets:assets" --collect-all yfinance --hidden-import scipy.special._cdflib --hidden-import scipy.optimize --hidden-import scipy.stats run.py
       - run: cd dist && zip -qr ../RodTerminal-Mac.zip RodTerminal
