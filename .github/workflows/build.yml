@@ -17,7 +17,7 @@ jobs:
         with: { python-version: '3.12' }
       - name: Unpack the code
         shell: bash
-        run: python -c "import zipfile; zipfile.ZipFile('Rod_Terminal_v14.zip').extractall('.')" && cp -r Rod_Terminal/. . && rm -rf Rod_Terminal
+        run: python -c "import zipfile; zipfile.ZipFile('Rod_GitHub.zip').extractall('.')"
       - run: pip install -r requirements.txt pywebview pyinstaller
       - name: Build app
         shell: cmd
@@ -37,7 +37,7 @@ jobs:
         with: { python-version: '3.12' }
       - name: Unpack the code
         shell: bash
-        run: python -c "import zipfile; zipfile.ZipFile('Rod_Terminal_v14.zip').extractall('.')" && cp -r Rod_Terminal/. . && rm -rf Rod_Terminal
+        run: python -c "import zipfile; zipfile.ZipFile('Rod_GitHub.zip').extractall('.')"
       - run: pip install -r requirements.txt pyinstaller
 
       - run: python -m PyInstaller --noconfirm --clean --name RodTerminal --add-data "web:web" --add-data "assets:assets" --collect-all yfinance --hidden-import scipy.special._cdflib --hidden-import scipy.optimize --hidden-import scipy.stats run.py
@@ -52,7 +52,7 @@ jobs:
         with: { python-version: '3.12' }
       - name: Unpack the code
         shell: bash
-        run: python -c "import zipfile; zipfile.ZipFile('Rod_Terminal_v14.zip').extractall('.')" && cp -r Rod_Terminal/. . && rm -rf Rod_Terminal
+        run: python -c "import zipfile; zipfile.ZipFile('Rod_GitHub.zip').extractall('.')"
       - run: pip install -r requirements.txt pyinstaller
       - run: python -m PyInstaller --noconfirm --clean --name RodTerminal --add-data "web:web" --add-data "assets:assets" --collect-all yfinance --hidden-import scipy.special._cdflib --hidden-import scipy.optimize --hidden-import scipy.stats run.py
       - run: cd dist && zip -qr ../RodTerminal-Mac.zip RodTerminal
