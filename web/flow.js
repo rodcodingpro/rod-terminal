@@ -57,27 +57,39 @@ const FLOW = (() => {
   }
 
   // ================================================================ sources
+  const YS = () => R.ysym || S.sym;
   function isFut(x) { return /=F$|^(MNQ|MES|NQ|ES|RTY|YM|CL|GC)[A-Z]?\d{0,2}$/i.test(String(x || '').trim()); }
   function futOpen() { // CME futures: Sun 18:00 ET to Fri 17:00 ET, daily break 17:00-18:00 ET
     const p = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', weekday: 'short', hour: 'numeric', minute: 'numeric', hour12: false }).formatToParts(new Date()), g = t => p.find(x => x.type === t).value;
     const d = g('weekday'), m = (+g('hour') % 24) * 60 + +g('minute');
     if (d === 'Sat') return false; if (d === 'Sun') return m >= 18 * 60; if (d === 'Fri') return m < 17 * 60; return m < 17 * 60 || m >= 18 * 60;
   }
-  function closedMsg() { return '<b class="amber">MARKET CLOSED</b> for ' + S.sym + '. Footprint and Bookmap only work when the futures market is open (Sun 18:00 to Fri 17:00 New York time). It starts by itself when the market opens. Crypto (Binance) works 24/7.'; }
-  function stop() { R.run = false; clearInterval(R.timer); if (R.ws) { try { R.ws.close(); } catch (e) { } R.ws = null; } status(R.status ? R.status.replace('LIVE', 'stopped') : ''); }
+  function closedMsg() { return '<b class="amber">MARKET CLOSED</b> for ' + YS() + '. Footprint and Bookmap only work when the futures market is open (Sun 18:00 to Fri 17:00 New York time). It starts by itself when the market opens. Crypto (Binance) works 24/7.'; }
+  function stop() { R.run = false; clearInterval(R.timer); clearInterval(R.wait); if (R.ws) { try { R.ws.close(); } catch (e) { } R.ws = null; } status(R.status ? R.status.replace('LIVE', 'stopped') : ''); }
   function status(m) { R.status = m; const e = $('#fl-status'); if (e) e.innerHTML = m; }
   async function start() {
     stop(); reset(); R.run = true; R.seed++; const seed = R.seed;
-    R.src = $('#fl-src').value; R.sym = ($('#fl-sym').value || 'btcusdt').toLowerCase().replace(/[^a-z0-9]/g, ''); if (/usd$/.test(R.sym)) R.sym += 't'; if (!/(usdt|usdc|busd|btc|eth|bnb)$/.test(R.sym)) R.sym += 'usdt'; try { $('#fl-sym').value = R.sym.toUpperCase(); } catch (e) { }
-    { const raw = R.src === 'live' ? ($('#fl-sym').value || '') : S.sym;
-      if (isFut(raw)) {
-        if (R.src === 'live') { status('<b class="amber">Binance has crypto only.</b> For NQ / ES / MNQ use the symbol at the top of the app and source "Estimated".'); R.run = false; return; }
-        if (!futOpen()) { R.run = false; R.timer = setInterval(() => { if (futOpen()) { clearInterval(R.timer); start(); } else status(closedMsg()); }, 15000); status(closedMsg()); return; }
+    R.src = $('#fl-src').value; const typed = ($('#fl-sym').value || '').trim();
+    R.sym = (typed || 'btcusdt').toLowerCase().replace(/[^a-z0-9]/g, ''); if (/usd$/.test(R.sym)) R.sym += 't'; if (!/(usdt|usdc|busd|btc|eth|bnb)$/.test(R.sym)) R.sym += 'usdt';
+    // symbol used by the Yahoo-based sources (Estimated / Simulated): what you typed (crypto or futures), else the symbol at the top of the app
+    R.ysym = '';
+    if (R.src !== 'live' && typed) { const fm = typed.toUpperCase().match(/^(MNQ|MES|NQ|ES|RTY|YM|CL|GC)/); R.ysym = isFut(typed) && fm ? fm[1] + '=F' : R.sym.replace(/(usdt|usdc|busd)$/, '').toUpperCase() + '-USD'; }
+    { const chk = R.src === 'live' ? typed : YS();
+      if (isFut(chk)) {
+        if (R.src === 'live') { status('<b class="amber">Binance has crypto only.</b> For NQ / ES / MNQ choose the source "Estimated" or "Simulated demo".'); R.run = false; return; }
+        if (!futOpen()) {   // closed: show the last session (read-only, estimated) and switch to live by itself when the market opens
+          R.wait = setInterval(() => { if (futOpen()) { clearInterval(R.wait); start(); } }, 15000);
+          const keep = R.seed; try { await (R.tab === 'hm' ? estHeat(seed) : estimated()); } catch (e) { }
+          if (keep === R.seed) status(closedMsg() + ' Showing the <b>last session</b> (estimated, not live).'); return;
+        }
       } }
     if (R.src === 'live') return live(seed); if (R.src === 'est') return R.tab === 'hm' ? estHeat(seed) : estimated(); return demo(seed);
   }
   async function live(seed) {
     status('connecting to Binance...');
+    try { const r = await fetch('https://api.binance.com/api/v3/ticker/price?symbol=' + R.sym.toUpperCase()); if (seed !== R.seed) return;
+      if (r.status === 400) { R.run = false; status('<b class="amber">' + R.sym.toUpperCase() + ' does not exist on Binance.</b> Check the spelling. Examples: BTCUSDT, ETHUSDT, SOLUSDT.'); return; } } catch (e) { }
+    setTimeout(() => { if (seed === R.seed && R.run && !R.bars.length) status('<b class="amber">Still no trades after 10 s.</b> Check the symbol (example: BTCUSDT) and your internet. Binance may be blocked on some networks.'); }, 10000);
     const ws = R.ws = new WebSocket(`wss://stream.binance.com:9443/stream?streams=${R.sym}@aggTrade/${R.sym}@depth@100ms`);
     let buf = [], synced = false, lastId = 0;
     const apply = d => {
@@ -108,7 +120,7 @@ const FLOW = (() => {
   async function estimated() {
     status('loading 1-minute candles...');
     try {
-      let d; try { d = await api(`bars?s=${encodeURIComponent(S.sym)}&interval=1m&period=1d`); } catch (e1) { d = await api(`bars?s=${encodeURIComponent(S.sym)}&interval=1m&period=5d`); } R.base = baseTick(S.sym, d.c.at(-1)); R.baseSet = true;
+      let d; try { d = await api(`bars?s=${encodeURIComponent(YS())}&interval=1m&period=1d`); } catch (e1) { d = await api(`bars?s=${encodeURIComponent(YS())}&interval=1m&period=5d`); } R.base = baseTick(YS(), d.c.at(-1)); R.baseSet = true;
       const grp = Math.max(60, barSecs()) * 1000; let cur = null;
       for (let i = 0; i < d.t.length; i++) {
         const o = d.o[i], h = d.h[i], l = d.l[i], c = d.c[i], v = d.v[i] || 0; if (h == null || v <= 0) continue; const t = Math.floor(d.t[i] * 1000 / grp) * grp;
@@ -119,15 +131,15 @@ const FLOW = (() => {
         for (let j = 0; j < n; j++) { const vol = v * ws[j] / wsum, k = k1 + j, pos = n > 1 ? j / (n - 1) : .5, a = vol * clamp(.2 + .6 * (share * .5 + pos * .5), .1, .9); let cell = cur.lv.get(k); if (!cell) cur.lv.set(k, cell = { bid: 0, ask: 0 }); cell.ask += a; cell.bid += vol - a; cur.ask += a; cur.bid += vol - a; }
       }
       R.bars = R.bars.slice(-80); R.last = d.c.at(-1);
-      status('<b class="amber">ESTIMATED</b> from 1-minute candles of ' + S.sym + '. The buy/sell split is a guess, not real order flow. Use Live (Binance) for real flow.');
-    } catch (e) { status('<b class="amber">No real data yet</b> for ' + S.sym + ' (' + e.message + '). Switch symbol or try again in a moment; nothing is invented.'); }
+      status('<b class="amber">ESTIMATED</b> from 1-minute candles of ' + YS() + '. The buy/sell split is a guess, not real order flow. Use Live (Binance) for real flow.');
+    } catch (e) { status('<b class="amber">No real data yet</b> for ' + YS() + ' (' + e.message + '). Switch symbol or try again in a moment; nothing is invented.'); }
   }
   async function estHeat(seed) {   // volume-at-price heat from 1-minute candles (not the order book)
     const load = async () => {
       try {
-        const d = await api(`bars?s=${encodeURIComponent(S.sym)}&interval=1m&period=5d`); if (seed !== R.seed) return;
+        const d = await api(`bars?s=${encodeURIComponent(YS())}&interval=1m&period=5d`); if (seed !== R.seed) return;
         const win = 1800 * 1000, t1 = d.t.at(-1) * 1000, i0 = d.t.findIndex(t => t * 1000 >= t1 - 4 * 3600 * 1000), idx = d.t.map((_, i) => i).slice(Math.max(0, i0)), iw = idx.filter(i => d.t[i] * 1000 >= t1 - win);
-        R.base = baseTick(S.sym, d.c.at(-1)); R.baseSet = true; let lo = Infinity, hi = -Infinity; iw.forEach(i => { lo = Math.min(lo, d.l[i]); hi = Math.max(hi, d.h[i]); });
+        R.base = baseTick(YS(), d.c.at(-1)); R.baseSet = true; let lo = Infinity, hi = -Infinity; iw.forEach(i => { lo = Math.min(lo, d.l[i]); hi = Math.max(hi, d.h[i]); });
         const depth = Math.max(6, Math.round((R.hmH || 520) / (cfg().hmRow || 18) / 2)), st = Math.max(R.base, niceStep(Math.max(R.base, (hi - lo) / (depth * 2) * 1.15))); R.hstep = st; R.colMs = 60000; R.estCenter = (lo + hi) / 2;
         const cols = []; let mx = 0; const prof = new Map(); R.svp = new Map();
         for (const i of idx) {
@@ -150,17 +162,17 @@ const FLOW = (() => {
           cols.forEach((cl, ix) => { cl.b = segs[ix]; }); allv.sort((a, b) => a - b); bv.sort((a, b) => a - b); mx = bv.length ? bv[Math.floor(bv.length * .5)] * 2.0 : 1; }
         R.cols = cols; R.estMax = mx; R.last = d.c.at(-1); const mid = R.last, pl = [...prof.entries()];
         R.book = { b: pl.filter(x => x[0] <= mid).sort((a, b) => b[0] - a[0]), a: pl.filter(x => x[0] > mid).sort((a, b) => a[0] - b[0]) }; R.trades = []; for (const i of idx) { const v = d.v[i] || 0; if (v <= 0 || d.h[i] == null) continue; const up = d.c[i] >= d.o[i], pts = up ? [d.o[i], d.l[i], d.h[i], d.c[i]] : [d.o[i], d.h[i], d.l[i], d.c[i]]; for (let k = 0; k < 4; k++) { const a = k ? pts[k - 1] : pts[0], b = pts[k], w = [.2, .3, .3, .2][k]; R.trades.push({ t: d.t[i] * 1000 + 7500 + 15000 * k, p: b, q: v * w * (.7 + .6 * ((i * 7 + k * 13) % 10) / 10), buy: k ? b >= a : up }); } } R.cvd = R.trades.reduce((a, t) => a + (t.buy ? t.q : -t.q), 0); R.bigAt = 0; if (R.hm) R.hm.rebuild = true;
-        status('<b class="amber">BUBBLES, ESTIMATED</b> from 1-minute candles of ' + S.sym + ': the bubbles are a guess of buyers and sellers, not real trades. Ladder = volume at price in this window. Live order book: Binance crypto or Simulated.');
-      } catch (e) { if (seed !== R.seed) return; status(R.cols && R.cols.length ? '<b class="amber">No fresh data from Yahoo right now</b>: keeping the last real data and retrying every minute.' : '<b class="amber">No real data yet</b> for ' + S.sym + ' (' + e.message + '). Retrying every minute; nothing is invented.'); }
+        status('<b class="amber">BUBBLES, ESTIMATED</b> from 1-minute candles of ' + YS() + ': the bubbles are a guess of buyers and sellers, not real trades. Ladder = volume at price in this window. Live order book: Binance crypto or Simulated.');
+      } catch (e) { if (seed !== R.seed) return; status(R.cols && R.cols.length ? '<b class="amber">No fresh data from Yahoo right now</b>: keeping the last real data and retrying every minute.' : '<b class="amber">No real data yet</b> for ' + YS() + ' (' + e.message + '). Retrying every minute; nothing is invented.'); }
     };
     await load(); R.timer = setInterval(load, 60000);
   }
   async function demo(seed) {
-    let p = null; for (const per of ['1d','5d']) { if (p) break; try { const d = await api(`bars?s=${encodeURIComponent(S.sym)}&interval=1m&period=${per}`); p = d.c.at(-1); } catch (e) { } }
-    if (!p) { try { const d = await api(`bars?s=${encodeURIComponent(S.sym)}&interval=1d&period=1mo`); p = d.c.at(-1); } catch (e) { } }   // market closed: last daily close
-    if (!p) { status('<b class="amber">No real price for ' + S.sym + ' yet</b>: the simulation needs a starting price. Try again in a moment.'); return; }
-    R.base = baseTick(S.sym, p); R.baseSet = true; R.hstep = R.base * (R.base < 1 ? 1 : 1); const st = R.base; let drift = 0; const walls = new Map();
-    status('<b class="amber">SIMULATED</b> order flow around ' + S.sym + ' (random, for demonstration only).');
+    let p = null; for (const per of ['1d','5d']) { if (p) break; try { const d = await api(`bars?s=${encodeURIComponent(YS())}&interval=1m&period=${per}`); p = d.c.at(-1); } catch (e) { } }
+    if (!p) { try { const d = await api(`bars?s=${encodeURIComponent(YS())}&interval=1d&period=1mo`); p = d.c.at(-1); } catch (e) { } }   // market closed: last daily close
+    if (!p) { status('<b class="amber">No real price for ' + YS() + ' yet</b>: the simulation needs a starting price. Try again in a moment.'); return; }
+    R.base = baseTick(YS(), p); R.baseSet = true; R.hstep = R.base * (R.base < 1 ? 1 : 1); const st = R.base; let drift = 0; const walls = new Map();
+    status('<b class="amber">SIMULATED</b> order flow around ' + YS() + ' (random, for demonstration only).');
     const step = now => {
       drift = drift * .92 + (Math.random() - .5) * .7; p += drift * st * .45 + (Math.random() - .5) * st * .7;
       const n = Math.random() < .6 ? 1 + (Math.random() * 5 | 0) : 0;
@@ -344,7 +356,7 @@ const FLOW = (() => {
     if (FPC.last && R.last) { const y = yK(R.last / st) + rh / 2; g.strokeStyle = FPC.colLast; g.globalAlpha = .9; g.setLineDash([5, 4]); g.beginPath(); g.moveTo(0, y); g.lineTo(w - axisW, y); g.stroke(); g.setLineDash([]); g.globalAlpha = 1; g.fillStyle = FPC.colLast; g.fillRect(w - axisW + 1, y - 9, axisW - 2, 18); g.fillStyle = '#04121c'; g.textAlign = 'left'; g.font = `700 11px ${MONO()}`; g.fillText(R.last.toFixed(d), w - axisW + 6, y); }
     // header
     const sb = R.fpSel != null ? bars.find(b => b.t0 === R.fpSel) : null, hb = sb || bars.at(-1), lastD = hb.ask - hb.bid, sum = vis.reduce((a, b) => a + b.ask - b.bid, 0), bs = barSecs() >= 60 ? barSecs() / 60 + 'm' : barSecs() + 's';
-    g.fillStyle = '#0a1018'; g.fillRect(0, 0, w, hdr); g.textAlign = 'left'; g.font = `700 12px ${UI()}`; g.fillStyle = css('--text'); g.fillText(`${R.src === 'live' ? R.sym.toUpperCase() : S.sym}  FOOTPRINT`, 10, hdr / 2);
+    g.fillStyle = '#0a1018'; g.fillRect(0, 0, w, hdr); g.textAlign = 'left'; g.font = `700 12px ${UI()}`; g.fillStyle = css('--text'); g.fillText(`${R.src === 'live' ? R.sym.toUpperCase() : YS()}  FOOTPRINT`, 10, hdr / 2);
     let tx = 180; g.font = `11px ${MONO()}`;
     const put = (t, cc) => { g.fillStyle = cc || css('--dim'); g.fillText(t, tx, hdr / 2); tx += g.measureText(t).width; };
     put(`step ${st.toFixed(d)} x${mult}  ${bs}   `);
@@ -373,8 +385,8 @@ const FLOW = (() => {
   }
   async function loadGex() {
     const c = cfg(); if (c.gexOn === false || R.src === 'live' || !window.FUTURES || !FUTURES.getGamma) { R.gex = []; return; }
-    if (R.gexAt && Date.now() - R.gexAt < 300000 && R.gexSym === S.sym) return; R.gexAt = Date.now(); R.gexSym = S.sym;
-    try { const d = await FUTURES.getGamma(S.sym); R.gex = d && d.ok ? d.levels : []; } catch (e) { R.gex = []; }
+    if (R.gexAt && Date.now() - R.gexAt < 300000 && R.gexSym === YS()) return; R.gexAt = Date.now(); R.gexSym = YS();
+    try { const d = await FUTURES.getGamma(YS()); R.gex = d && d.ok ? d.levels : []; } catch (e) { R.gex = []; }
   }
   function drawHM() {
     const cv = $('#c-hm'); if (!cv) return; const { g, w, h, dpr } = fit(cv), c = cfg();
@@ -559,7 +571,7 @@ const FLOW = (() => {
          Colour <select class="fl-map">${opts([['yor', 'Yellow, orange, red (default)'], ['bookmap', 'Bookmap (blue, yellow, orange, red)'], ['inferno', 'Inferno'], ['ice', 'Ice'], ['green', 'Matrix'], ['gray', 'Gray']], c.hmMap)}</select>
          Contrast <input type="range" class="fl-con" min="0.3" max="3" step="0.05" value="${c.hmContrast || 1}"> Noise cut <input type="range" class="fl-flo" min="0" max="0.5" step="0.01" value="${c.hmFloor == null ? .12 : c.hmFloor}" title="Hide small orders so only the big walls glow"> More bubbles <input type="range" class="fl-bpn" min="1" max="60" step="1" value="${100 - (c.bpPct || 70)}" title="Slide right = more bubbles per minute"> Bubble size <input type="range" class="fl-bub" min="0.3" max="3" step="0.1" value="${c.bpScale || 1}" title="Make bubbles bigger or smaller"> <label><input type="checkbox" class="fl-num" ${c.bpLabels === true ? 'checked' : ''}> numbers</label> <label><input type="checkbox" class="fl-vol" ${c.hmVol !== false ? 'checked' : ''}> volume</label> <label><input type="checkbox" class="fl-cvd" ${c.hmCvd !== false ? 'checked' : ''}> CVD</label> <label><input type="checkbox" class="fl-tr" ${c.hmTrades !== false ? 'checked' : ''}> trades</label> <button class="fl-set mini on">SETTINGS</button>`;
     el.innerHTML = `<div class="controls fl-ctl">Source <select class="fl-src"><option value="live">Live: Binance (real trades + order book)</option><option value="est">${kind === 'hm' ? 'Volume heat from 1m candles (estimated, works for NQ/ES)' : 'Estimated from 1m candles (not real)'}</option><option value="demo">Simulated demo</option></select>
-      Symbol <input class="fl-sym" size="9" value="btcusdt" title="Binance symbol: btcusdt, ethusdt, solusdt..."> <button class="fl-go on">START</button><button class="fl-stop">STOP</button> <span class="fl-status dim"></span></div>
+      Symbol <input class="fl-sym" size="9" value="" placeholder="btcusdt" title="Binance symbol: btcusdt, ethusdt, solusdt..."> <button class="fl-go on">START</button><button class="fl-stop">STOP</button> <span class="fl-status dim"></span></div>
       <div class="controls fl-ctl">${extra}</div>${kind === 'fp' ? '<details class="fl-cust"><summary>CUSTOMIZE FOOTPRINT</summary><div class="fl-grid"></div></details>' : advHTML(c, opts)}<canvas id="c-${kind}" class="fl-cv"></canvas>${kind === 'hm' ? '<div class="fl-drawer" hidden></div>' : ''}`;
     $('.fl-go', el).onclick = () => { R.tab = kind; sync(el); paneStatus(); start(); }; $('.fl-stop', el).onclick = () => stop();
     const on = (sel, ev, fn) => { const e = $(sel, el); if (e) e[ev] = fn; };
@@ -625,6 +637,8 @@ const FLOW = (() => {
   function open(kind) {
     pane(kind); R.tab = kind; const el = $('#tab-' + kind), mapped = mapSym(S.sym), srcSel = $('.fl-src', el), symIn = $('.fl-sym', el);
     if (!el.dataset.init) { el.dataset.init = 1; srcSel.value = mapped ? 'live' : 'est'; if (mapped) symIn.value = mapped; sync(el); }
+    if (!symIn.dataset.wired) { symIn.dataset.wired = 1; symIn.addEventListener('input', () => { el.dataset.touched = 1; }); }
+    if (!el.dataset.touched) { symIn.value = mapped || ''; sync(el); }
     if (R.run) srcSel.value = R.src; paneStatus(); loop(); sync(el);
     const need = kind === 'hm' ? !R.cols.length : !R.bars.length;
     if (!R.run || need || (R.src === 'est' && R.lastKind !== kind)) { R.lastKind = kind; if (R.run) stop(); sync(el); start(); }   // start automatically; restart if the other tab needs other data

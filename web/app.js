@@ -541,7 +541,7 @@ window.addEventListener('keydown', e => { if (e.key === 'Escape' && document.bod
   const t = setInterval(async () => {
     if (++n > 40) return clearInterval(t);
     try {
-      const r = await fetch('/api/update_status'); if (!r.ok) return; const s = await r.json(); if (!s.ready) return;
+      const r = await fetch('/api/update_status'); if (!r.ok) return; const s = await r.json(); if (s.build != null && !/build \d+/.test(document.title)) document.title += ' · build ' + s.build; if (!s.ready) return;
       clearInterval(t);
       if (s.kind === 'web') { if (!sessionStorage.getItem('rod_upd_' + s.build)) { sessionStorage.setItem('rod_upd_' + s.build, 1); location.reload(); } return; }
       const d = document.createElement('div');
