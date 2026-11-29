@@ -1,0 +1,492 @@
+"""Market data layer: yfinance (real data) with caching, RSS news, optional IBKR depth,
+and automatic fallback to synthetic demo data when Yahoo can't be reached.
+
+Note: Yahoo futures quotes (NQ=F, ES=F...) are usually DELAYED (~10 min). For true
+real-time quotes and full order-book depth, connect Interactive Brokers (see ibkr.py).
+"""
+from __future__ import annotations
+
+import datetime as dt
+import re
+import threading
+import time
+import urllib.request
+import xml.etree.ElementTree as ET
+from email.utils import parsedate_to_datetime
+
+import numpy as np
+import pandas as pd
+
+from . import demo
+
+try:
+    import yfinance as yf
+except Exception:  # yfinance not installed -> demo only
+    yf = None
+
+UA = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) QuantTerminal/1.0"}
+WATCHLIST = ["NQ=F", "ES=F", "YM=F", "RTY=F", "^VIX", "^VXN", "^TNX", "DX-Y.NYB", "GC=F", "CL=F", "BTC-USD",
+             "QQQ", "SPY", "NVDA"]
+POPULAR = [{"symbol": s, "name": n, "exch": e, "type": t} for s, n, e, t in [
+    ("NQ=F", "Nasdaq 100 E-mini futures", "CME", "FUTURE"), ("MNQ=F", "Micro Nasdaq 100 futures", "CME", "FUTURE"),
+    ("ES=F", "S&P 500 E-mini futures", "CME", "FUTURE"), ("MES=F", "Micro S&P 500 futures", "CME", "FUTURE"),
+    ("YM=F", "Dow E-mini futures", "CBOT", "FUTURE"), ("RTY=F", "Russell 2000 E-mini futures", "CME", "FUTURE"),
+    ("GC=F", "Gold futures", "COMEX", "FUTURE"), ("SI=F", "Silver futures", "COMEX", "FUTURE"), ("CL=F", "Crude oil WTI futures", "NYMEX", "FUTURE"),
+    ("NG=F", "Natural gas futures", "NYMEX", "FUTURE"), ("HG=F", "Copper futures", "COMEX", "FUTURE"), ("ZN=F", "10-year T-note futures", "CBOT", "FUTURE"),
+    ("^GSPC", "S&P 500 index", "SNP", "INDEX"), ("^NDX", "Nasdaq 100 index", "NASDAQ", "INDEX"), ("^DJI", "Dow Jones index", "DJI", "INDEX"),
+    ("^RUT", "Russell 2000 index", "RUSSELL", "INDEX"), ("^VIX", "CBOE volatility index", "CBOE", "INDEX"), ("^VXN", "Nasdaq 100 volatility index", "CBOE", "INDEX"),
+    ("^TNX", "US 10-year yield", "CBOE", "INDEX"), ("DX-Y.NYB", "US dollar index", "ICE", "INDEX"),
+    ("SPY", "SPDR S&P 500 ETF", "NYSE", "ETF"), ("QQQ", "Invesco QQQ (Nasdaq 100) ETF", "NASDAQ", "ETF"), ("IWM", "iShares Russell 2000 ETF", "NYSE", "ETF"),
+    ("DIA", "SPDR Dow Jones ETF", "NYSE", "ETF"), ("TLT", "iShares 20+ year Treasury ETF", "NASDAQ", "ETF"), ("GLD", "SPDR Gold ETF", "NYSE", "ETF"),
+    ("SMH", "VanEck semiconductor ETF", "NASDAQ", "ETF"), ("TQQQ", "ProShares UltraPro QQQ", "NASDAQ", "ETF"), ("SQQQ", "ProShares UltraPro Short QQQ", "NASDAQ", "ETF"),
+    ("NVDA", "NVIDIA Corporation", "NASDAQ", "EQUITY"), ("AAPL", "Apple Inc.", "NASDAQ", "EQUITY"), ("MSFT", "Microsoft Corporation", "NASDAQ", "EQUITY"),
+    ("AMZN", "Amazon.com Inc.", "NASDAQ", "EQUITY"), ("META", "Meta Platforms Inc.", "NASDAQ", "EQUITY"), ("GOOGL", "Alphabet Inc. Class A", "NASDAQ", "EQUITY"),
+    ("TSLA", "Tesla Inc.", "NASDAQ", "EQUITY"), ("AMD", "Advanced Micro Devices", "NASDAQ", "EQUITY"), ("AVGO", "Broadcom Inc.", "NASDAQ", "EQUITY"),
+    ("NFLX", "Netflix Inc.", "NASDAQ", "EQUITY"), ("PLTR", "Palantir Technologies", "NASDAQ", "EQUITY"), ("INTC", "Intel Corporation", "NASDAQ", "EQUITY"),
+    ("TSM", "Taiwan Semiconductor", "NYSE", "EQUITY"), ("ASML", "ASML Holding", "NASDAQ", "EQUITY"), ("MU", "Micron Technology", "NASDAQ", "EQUITY"),
+    ("SMCI", "Super Micro Computer", "NASDAQ", "EQUITY"), ("COIN", "Coinbase Global", "NASDAQ", "EQUITY"), ("MSTR", "Strategy (MicroStrategy)", "NASDAQ", "EQUITY"),
+    ("JPM", "JPMorgan Chase", "NYSE", "EQUITY"), ("GS", "Goldman Sachs", "NYSE", "EQUITY"), ("BAC", "Bank of America", "NYSE", "EQUITY"),
+    ("XOM", "Exxon Mobil", "NYSE", "EQUITY"), ("JNJ", "Johnson & Johnson", "NYSE", "EQUITY"), ("KO", "Coca-Cola", "NYSE", "EQUITY"),
+    ("WMT", "Walmart", "NYSE", "EQUITY"), ("BRK-B", "Berkshire Hathaway B", "NYSE", "EQUITY"), ("V", "Visa Inc.", "NYSE", "EQUITY"),
+    ("BTC-USD", "Bitcoin USD", "CCC", "CRYPTO"), ("ETH-USD", "Ethereum USD", "CCC", "CRYPTO"), ("SOL-USD", "Solana USD", "CCC", "CRYPTO"),
+    ("XRP-USD", "XRP USD", "CCC", "CRYPTO"), ("DOGE-USD", "Dogecoin USD", "CCC", "CRYPTO"), ("BNB-USD", "BNB USD", "CCC", "CRYPTO"),
+    ("EURUSD=X", "EUR/USD", "CCY", "CURRENCY"), ("GBPUSD=X", "GBP/USD", "CCY", "CURRENCY"), ("USDJPY=X", "USD/JPY", "CCY", "CURRENCY"),
+    ("USDCHF=X", "USD/CHF", "CCY", "CURRENCY"), ("AUDUSD=X", "AUD/USD", "CCY", "CURRENCY"), ("EURGBP=X", "EUR/GBP", "CCY", "CURRENCY"),
+    ("GALP.LS", "Galp Energia", "Lisbon", "EQUITY"), ("EDP.LS", "EDP", "Lisbon", "EQUITY"), ("BCP.LS", "Banco Comercial Português", "Lisbon", "EQUITY"),
+]]
+NEWS_FEEDS = {
+    "CNBC Markets": "https://www.cnbc.com/id/20910258/device/rss/rss.html",
+    "CNBC Top News": "https://www.cnbc.com/id/100003114/device/rss/rss.html",
+    "MarketWatch": "https://feeds.content.dowjones.io/public/rss/mw_topstories",
+    "MarketWatch Markets": "https://feeds.content.dowjones.io/public/rss/mw_marketpulse",
+}
+
+
+class Cache:
+    """TTL cache. Same key requested twice at once -> only one fetch runs, the other waits for it."""
+    def __init__(self):
+        self._d, self._lock, self._kl = {}, threading.Lock(), {}
+
+    def get(self, key, ttl, fn):
+        now = time.time()
+        with self._lock:
+            hit = self._d.get(key)
+            if hit and now - hit[0] < ttl:
+                return hit[1]
+            kl = self._kl.setdefault(key, threading.Lock())
+        with kl:
+            with self._lock:
+                hit = self._d.get(key)
+                if hit and time.time() - hit[0] < ttl:
+                    return hit[1]
+            try:
+                val = fn()
+            except Exception:
+                with self._lock:
+                    old = self._d.get(key)
+                if old and time.time() - old[0] < 6 * 3600:   # keep showing the last real data instead of failing or inventing numbers
+                    self._d[key] = (time.time() - max(0, ttl - 5), old[1])   # try again in ~5 s
+                    return old[1]
+                raise
+            with self._lock:
+                self._d[key] = (time.time(), val)
+            return val
+
+
+class MarketData:
+    def __init__(self, demo_mode: bool = False):
+        self.demo = demo_mode or yf is None
+        self.cache = Cache()
+        self.errors: list[str] = []
+        self._lastq: dict = {}
+        self._ydown_until, self._yreason = 0.0, ""          # set while Yahoo is failing (only used for the notice)
+        self._last_src, self._src_since = "yahoo", time.time()
+
+    # -------------------------------------------------------------- helpers
+    _pool = None
+    _down_until = 0.0
+
+    def _y(self, fn, timeout=15):
+        """Run a Yahoo call with a time limit. Few workers + fast fail, so a slow or blocked
+        Yahoo can never pile up threads and freeze the app."""
+        from concurrent.futures import ThreadPoolExecutor, TimeoutError as FT
+        cls = MarketData
+        if cls._pool is None:
+            cls._pool = ThreadPoolExecutor(max_workers=8)
+        if time.time() < cls._down_until:
+            raise TimeoutError("Yahoo not answering (short pause)")
+        if cls._pool._work_queue.qsize() > 24:
+            cls._down_until = time.time() + 6
+            raise TimeoutError("Yahoo too slow (queue full)")
+        try:
+            r = cls._pool.submit(fn).result(timeout=timeout)
+            cls._fails = 0
+            return r
+        except FT:
+            # one slow call is normal; only pause when several fail in a row
+            cls._fails = getattr(cls, "_fails", 0) + 1
+            if cls._fails >= 4:
+                cls._down_until = time.time() + 8
+                cls._fails = 0
+            raise TimeoutError(f"Yahoo took more than {timeout}s")
+
+    def _fallback(self, what: str, exc: Exception):
+        msg = f"{dt.datetime.now():%H:%M:%S} {what}: {type(exc).__name__}: {exc}"
+        self.errors = (self.errors + [msg])[-20:]
+
+    # -------------------------------------------------------------- quotes
+    # -------------------------------------------------------------- Yahoo health: the app only tells the user what happened
+    def _quote_any(self, symbol):
+        q = self._quote(symbol)
+        if q.get("error"):
+            self._ydown_until, self._yreason = time.time() + 30, "Yahoo Finance is not responding"
+        else:
+            self._ydown_until = 0.0
+        return q
+
+    def feed_state(self):
+        """'down' while Yahoo Finance is failing, otherwise 'yahoo' (used for the one-time notice in the app)."""
+        now = time.time()
+        src = "down" if now < self._ydown_until else "yahoo"
+        if src != self._last_src:
+            self._src_since = now
+            if src == "down":
+                self.errors = (self.errors + [f"{dt.datetime.now():%H:%M:%S} {self._yreason}"])[-20:]
+            self._last_src = src
+        return {"src": src, "reason": self._yreason if src == "down" else "", "since": self._src_since}
+
+    def quote(self, symbol: str, book: bool = True) -> dict:
+        """Selected symbol: refreshed every 4 s with top of book. Watchlist: every 15 s, no book
+        (keeps the number of Yahoo requests low so you don't get rate-limited)."""
+        if self.demo:
+            return demo.quote(symbol)
+        q = self.cache.get(("q", symbol), 1 if book else 2, lambda: self._quote_any(symbol))
+        return {**q, **self._book(symbol)} if book and not q.get("error") else q
+
+    def _quote(self, symbol):
+        try:
+            def pull():
+                f = yf.Ticker(symbol).fast_info
+                out = {}
+                for k in ("last_price", "previous_close", "day_high", "day_low", "last_volume"):
+                    try:
+                        out[k] = f[k]
+                    except Exception:
+                        out[k] = None
+                return out
+            fi = self._y(pull, 12)
+            def g(key):
+                try:
+                    v = fi[key]
+                    return None if v is None else float(v)
+                except Exception:
+                    return None
+            last, prev = g("last_price"), g("previous_close")
+            if last is None:
+                raise ValueError("no last price")
+            prev = prev or last
+            out = {"symbol": symbol, "last": last, "prev_close": prev, "change": last - prev,
+                   "change_pct": last / prev - 1 if prev else 0.0, "high": g("day_high") or 0.0,
+                   "low": g("day_low") or 0.0, "volume": int(g("last_volume") or 0), "demo": False}
+            self._lastq[symbol] = out
+            return out
+        except Exception as e:
+            self._fallback(f"quote {symbol}", e)
+            last = self._lastq.get(symbol)
+            if last:   # last real quote, flagged so the app does not show it as live
+                return {**last, "error": str(e), "stale": True}
+            return {"symbol": symbol, "last": 0.0, "prev_close": 0.0, "change": 0.0, "change_pct": 0.0, "high": 0.0, "low": 0.0, "volume": 0, "demo": False, "error": str(e)}
+
+    def _book(self, symbol):
+        """Top of book from Yahoo's info (slow call -> cached 15 s). May be missing for futures."""
+        def fetch():
+            try:
+                info = self._y(lambda: yf.Ticker(symbol).info, 12)
+                return {k2: info.get(k1) for k1, k2 in (("bid", "bid"), ("ask", "ask"),
+                        ("bidSize", "bid_size"), ("askSize", "ask_size"))}
+            except Exception as e:
+                self._fallback(f"book {symbol}", e)
+                return {}
+        return self.cache.get(("book", symbol), 15, fetch)
+
+    def _batch_quotes(self, chunk):
+        """ONE Yahoo request for many symbols (daily bars: last close = live price, previous bar = prev close)."""
+        df = self._y(lambda: yf.download(chunk, period="5d", interval="1d", group_by="ticker", auto_adjust=False,
+                                         progress=False, threads=True, timeout=25), 40)
+        out = {}
+        multi = isinstance(df.columns, pd.MultiIndex)
+        for s in chunk:
+            try:
+                sub = df[s] if multi and s in df.columns.get_level_values(0) else (df if not multi else None)
+                if sub is None:
+                    continue
+                sub = sub.dropna(subset=["Close"])
+                if sub.empty:
+                    continue
+                last = float(sub["Close"].iloc[-1])
+                prev = float(sub["Close"].iloc[-2]) if len(sub) > 1 else last
+                row = sub.iloc[-1]
+                q = {"symbol": s, "last": last, "prev_close": prev, "change": last - prev,
+                     "change_pct": last / prev - 1 if prev else 0.0,
+                     "high": float(row.get("High", 0) or 0), "low": float(row.get("Low", 0) or 0),
+                     "volume": int(row.get("Volume", 0) or 0), "demo": False}
+                out[s] = q
+            except Exception as e:
+                self._fallback(f"batch {s}", e)
+        return out
+
+    def quotes(self, symbols=None) -> list[dict]:
+        syms = list(dict.fromkeys(x for x in (symbols or WATCHLIST) if x))
+        if self.demo:
+            return [demo.quote(x) for x in syms]
+        wq = self.__dict__.setdefault("_wq", {})
+        now = time.time()
+        need = [x for x in syms if x not in wq or now - wq[x][0] > 4]
+        for i in range(0, len(need), 60):
+            chunk = need[i:i + 60]
+            try:
+                for s, q in self._batch_quotes(chunk).items():
+                    wq[s] = (now, q)
+                    self._lastq.setdefault(s, q)
+            except Exception as e:
+                self._fallback("watchlist batch", e)
+        res = []
+        for x in syms:
+            hit = wq.get(x)
+            if hit and now - hit[0] < 120:
+                q = hit[1]
+                res.append(q)
+            elif self._lastq.get(x):
+                res.append({**self._lastq[x], "error": "stale", "stale": True})
+            else:
+                res.append({"symbol": x, "last": 0.0, "prev_close": 0.0, "change": 0.0, "change_pct": 0.0, "high": 0.0, "low": 0.0, "volume": 0, "demo": False, "error": "no data yet"})
+        return res
+
+    # -------------------------------------------------------------- bars
+    # Yahoo only serves these intervals; anything else (3m, 10m, 2h, 4h, 2d, 2wk, 6mo...) is built by resampling
+    NATIVE = {"1m", "2m", "5m", "15m", "30m", "60m", "90m", "1d", "1wk", "1mo", "3mo"}
+
+    @staticmethod
+    def parse_interval(iv: str):
+        m = re.fullmatch(r"(\d+)\s*(m|min|h|d|wk|w|mo|M)", iv.strip())
+        if not m:
+            raise ValueError(f"bad interval {iv!r}: use e.g. 3m, 10m, 2h, 4h, 2d, 1wk, 3mo")
+        n, u = int(m.group(1)), m.group(2)
+        u = {"min": "m", "w": "wk", "M": "mo"}.get(u, u)
+        if n < 1:
+            raise ValueError("interval must be >= 1")
+        return n, u
+
+    def bars(self, symbol: str, interval: str = "5m", period: str = "5d") -> pd.DataFrame:
+        n, u = self.parse_interval(interval)
+        iv = f"{n}{u}" if u != "h" else f"{n * 60}m"
+        if iv in self.NATIVE:
+            return self._bars(symbol, iv, period)
+        if u == "m" or u == "h":
+            mins = n if u == "m" else n * 60
+            base = next(b for b in (60, 30, 15, 5, 2, 1) if mins % b == 0)
+            df = self._bars(symbol, f"{base}m", period)
+            out = df.resample(f"{mins}min", origin="start_day", label="left").agg(
+                {"Open": "first", "High": "max", "Low": "min", "Close": "last", "Volume": "sum"})
+        else:
+            base = {"d": "1d", "wk": "1wk", "mo": "1mo"}[u]
+            df = self._bars(symbol, base, period)
+            g = np.arange(len(df)) // n
+            out = df.groupby(g).agg({"Open": "first", "High": "max", "Low": "min", "Close": "last", "Volume": "sum"})
+            out.index = df.index[::n][:len(out)]
+        return out.dropna(subset=["Close"])
+
+    def _bars(self, symbol: str, interval: str = "5m", period: str = "5d") -> pd.DataFrame:
+        if self.demo:
+            return self._demo_bars(symbol, interval, period)
+        ttl = 15 if interval.endswith("m") else 300
+        def fetch():
+            try:
+                df = None
+                # Weekends / holidays: a short window (1d) comes back empty. Widen it step by step so the app
+                # still shows the last real session instead of failing.
+                chain = [period] + [x for x in (("5d", "7d") if interval == "1m" else ("5d", "1mo")) if x != period]
+                if interval.endswith("m") and period in ("1d", "5d"):
+                    pass
+                else:
+                    chain = [period]
+                for per in chain:
+                    d0 = self._y(lambda per=per: yf.Ticker(symbol).history(period=per, interval=interval, prepost=True, auto_adjust=False, timeout=25), 30)
+                    if d0 is None or d0.empty or "Close" not in d0.columns:
+                        continue
+                    d0 = d0[["Open", "High", "Low", "Close", "Volume"]].dropna(subset=["Close"])
+                    if not d0.empty:
+                        df = d0
+                        break
+                if df is None or df.empty:
+                    raise ValueError("no data returned")
+                if df.index.tz is None:
+                    df.index = df.index.tz_localize("America/New_York")
+                return df
+            except Exception as e:
+                self._fallback(f"bars {symbol} {interval}", e)
+                raise ValueError(f"No real data for {symbol} ({interval}) from Yahoo right now. The app does not invent prices: it will try again on the next refresh.")
+        return self.cache.get(("b", symbol, interval, period), ttl, fetch)
+
+    @staticmethod
+    def _demo_bars(symbol, interval, period):
+        if interval in ("1d", "1wk"):
+            df = demo.daily(symbol, 10)
+            n = {"1mo": 21, "3mo": 63, "6mo": 126, "1y": 252, "2y": 504, "5y": 1260, "10y": 2520}.get(period)
+            if interval == "1wk":
+                df = df.resample("W-FRI").agg({"Open": "first", "High": "max", "Low": "min", "Close": "last", "Volume": "sum"}).dropna()
+            return df.iloc[-n:] if n else df
+        if interval in ("1mo", "3mo"):
+            df = demo.daily(symbol, 10).resample("ME" if interval == "1mo" else "QE").agg({"Open": "first", "High": "max", "Low": "min", "Close": "last", "Volume": "sum"}).dropna()
+            return df
+        m = {"1m": 1, "2m": 2, "5m": 5, "15m": 15, "30m": 30, "60m": 60, "90m": 90, "1h": 60}.get(interval, 5)
+        days = {"1d": 1, "5d": 5, "7d": 7, "1mo": 21, "60d": 60, "3mo": 63, "6mo": 126, "1y": 250, "2y": 250, "730d": 250}.get(period, 5)
+        return demo.intraday(symbol, days=min(days, 60 if m < 60 else 250), minutes=m)
+
+    # -------------------------------------------------------------- news
+    def news(self, symbol: str | None = None) -> list[dict]:
+        if self.demo:
+            return demo.news(symbol or "")
+        return self.cache.get(("n", symbol), 45, lambda: self._news(symbol))
+
+    def _news(self, symbol):
+        items = []
+        if symbol:
+            try:
+                for n in self._y(lambda: yf.Ticker(symbol).news, 12) or []:
+                    c = n.get("content", n)
+                    title = c.get("title")
+                    if not title:
+                        continue
+                    link = (c.get("canonicalUrl") or {}).get("url") or c.get("link") or ""
+                    pub = c.get("pubDate") or c.get("providerPublishTime")
+                    ts = pd.Timestamp(pub).timestamp() if isinstance(pub, str) else (pub or time.time())
+                    prov = (c.get("provider") or {}).get("displayName") or c.get("publisher") or "Yahoo"
+                    items.append({"title": title, "publisher": prov, "link": link, "time": int(ts),
+                                  "summary": c.get("summary", "")[:280]})
+            except Exception as e:
+                self._fallback(f"news {symbol}", e)
+        for name, url in NEWS_FEEDS.items():
+            try:
+                items += self._rss(name, url)
+            except Exception as e:
+                self._fallback(f"rss {name}", e)
+        seen, out = set(), []
+        for it in sorted(items, key=lambda x: -x["time"]):
+            k = it["title"].strip().lower()
+            if k not in seen:
+                seen.add(k); out.append(it)
+        return out[:80] or demo.news(symbol or "")
+
+    @staticmethod
+    def _rss(name, url, limit=25):
+        req = urllib.request.Request(url, headers=UA)
+        with urllib.request.urlopen(req, timeout=6) as r:
+            root = ET.fromstring(r.read())
+        out = []
+        for it in root.iter("item"):
+            title = (it.findtext("title") or "").strip()
+            if not title:
+                continue
+            pub = it.findtext("pubDate")
+            try:
+                ts = parsedate_to_datetime(pub).timestamp() if pub else time.time()
+            except Exception:
+                ts = time.time()
+            desc = (it.findtext("description") or "")
+            out.append({"title": title, "publisher": name, "link": it.findtext("link") or "", "time": int(ts),
+                        "summary": re.sub(r"<[^>]+>", "", desc).strip()[:280]})
+            if len(out) >= limit:
+                break
+        return out
+
+    # -------------------------------------------------------------- symbol search
+    def search(self, q: str, limit: int = 12) -> list[dict]:
+        q = q.strip()
+        if not q:
+            return []
+        local = [x for x in POPULAR if q.lower() in x["symbol"].lower() or q.lower() in x["name"].lower()]
+        if self.demo:
+            return local[:limit]
+        def fetch():
+            res = []
+            try:
+                if hasattr(yf, "Search"):
+                    quotes = self._y(lambda: yf.Search(q, max_results=limit, news_count=0).quotes, 10)
+                else:
+                    import requests
+                    r = requests.get("https://query2.finance.yahoo.com/v1/finance/search", params={"q": q, "quotesCount": limit, "newsCount": 0},
+                                     headers=UA, timeout=6)
+                    quotes = r.json().get("quotes", [])
+                for x in quotes:
+                    if x.get("symbol"):
+                        res.append({"symbol": x["symbol"], "name": x.get("shortname") or x.get("longname") or "",
+                                    "exch": x.get("exchDisp") or x.get("exchange") or "", "type": x.get("quoteType", "")})
+            except Exception as e:
+                self._fallback(f"search {q}", e)
+            seen = {x["symbol"] for x in res}
+            return (res + [x for x in local if x["symbol"] not in seen])[:limit]
+        return self.cache.get(("s", q.lower()), 3600, fetch)
+
+    # -------------------------------------------------------------- options
+    def option_chains(self, symbol: str, max_exp: int = 8):
+        """Real chains for optionable tickers (QQQ, SPY, NVDA...). Yahoo has no NQ futures options,
+        so use QQQ as the Nasdaq-100 proxy for the volatility surface."""
+        if self.demo:
+            return demo.option_chain(symbol, self.quote(symbol)["last"])
+        def fetch():
+            try:
+                def pull():
+                    t = yf.Ticker(symbol)
+                    exps = list(t.options)[:max_exp]
+                    today = pd.Timestamp.today().normalize()
+                    res = []
+                    for e in exps:
+                        ch = t.option_chain(e)
+                        T = max((pd.Timestamp(e) - today).days, 0.5) / 365 + 16 / 24 / 365
+                        res.append({"expiry": e, "T": T, "calls": ch.calls, "puts": ch.puts})
+                    return res
+                out = self._y(pull, 25)
+                if not out:
+                    raise ValueError("no option expiries")
+                return out
+            except Exception as e:
+                self._fallback(f"options {symbol}", e)
+                raise ValueError(f"No real option chain for {symbol} from Yahoo right now.")
+        return self.cache.get(("o", symbol, max_exp), 120, fetch)
+
+    def closes(self, tickers: list[str], period: str = "3y") -> pd.DataFrame:
+        """Daily adjusted closes for several tickers in one Yahoo request."""
+        tickers = [t.strip().upper() for t in tickers if t.strip()]
+        if self.demo:
+            return demo.closes(tickers, int(period.rstrip("y") or 3) if period.endswith("y") else 3)
+        def fetch():
+            try:
+                df = self._y(lambda: yf.download(tickers, period=period, interval="1d", auto_adjust=True, progress=False,
+                                                 group_by="column", threads=False, timeout=30)["Close"], 40)
+                if isinstance(df, pd.Series):
+                    df = df.to_frame(tickers[0])
+                df = df[[t for t in tickers if t in df.columns]].dropna(how="all").ffill().dropna()
+                if df.shape[0] < 60 or df.shape[1] == 0:
+                    raise ValueError("not enough data")
+                return df
+            except Exception as e:
+                self._fallback(f"closes {tickers}", e)
+                raise ValueError(f"No real price history for {', '.join(tickers)} from Yahoo right now. Try again in a moment.")
+        return self.cache.get(("c", tuple(tickers), period), 600, fetch)
+
+    def french_factors(self):
+        """Kenneth French daily 3 factors (downloaded once a day; needs normal internet access)."""
+        from . import research as RS
+        import urllib.request
+        def fetch():
+            req = urllib.request.Request(RS.FRENCH_URL, headers=UA)
+            with urllib.request.urlopen(req, timeout=12) as r:
+                return RS.parse_french(r.read())
+        return self.cache.get(("french",), 86400, fetch)
+
+    def risk_free(self) -> float:
+        try:
+            return self.quote("^IRX", book=False)["last"] / 100
+        except Exception:
+            return 0.04

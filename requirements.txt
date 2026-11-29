@@ -1,0 +1,7 @@
+yfinance>=0.2.66
+pandas>=2.0
+numpy>=1.24
+scipy>=1.10
+# optional, for real Level-2 DOM from Interactive Brokers:
+# ib_async>=1.0
+# desktop app (python app.py): pywebview>=5.0

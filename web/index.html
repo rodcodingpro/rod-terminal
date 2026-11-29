@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html lang="en" translate="no" class="notranslate">
+<head>
+<meta name="google" content="notranslate">
+<meta http-equiv="Content-Language" content="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rod Terminal</title>
+<link rel="icon" href="logo.svg?v=14" type="image/svg+xml"><link rel="icon" href="favicon-64.png?v=14" type="image/png" sizes="64x64"><link rel="apple-touch-icon" href="favicon-180.png?v=14">
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="design.css">
+</head>
+<body>
+<div id="splash"><div class="sp-stage"><img src="sp-snow.svg" alt="" class="spl sn"><img src="sp-glowa.svg" alt="" class="spl ga"><img src="sp-glowb.svg" alt="" class="spl gb"><img src="sp-lights.svg" alt="" class="spl li"><img src="sp-r.svg" alt="" class="spl rr"><img src="sp-hat.svg" alt="" class="spl hh"></div><div class="sp-load"><div class="sp-title">ROD <b>TERMINAL</b></div><div class="sp-bar"><i></i></div><div class="sp-row"><span class="sp-pct">0%</span><span class="sp-eta"></span></div><ul class="sp-steps"><li data-k="srv">Server</li><li data-k="quotes">Live prices</li><li data-k="chart">Chart data</li><li data-k="view">Panels</li></ul><div class="sp-skip">Taking long? click anywhere to enter</div></div></div><script>(function(){
+var s=document.getElementById("splash");if(!s)return;
+if(/[?&]solo=/.test(location.search)){s.remove();return}
+var KEY="rod.boot",h=[];try{h=JSON.parse(localStorage.getItem(KEY)||"[]")||[]}catch(e){}
+var avg=h.length?h.reduce(function(a,b){return a+b},0)/h.length:7000;avg=Math.max(2500,Math.min(40000,avg));
+var K=["srv","quotes","chart","view"],t0=Date.now(),fin=false,shown=0;
+var bar=s.querySelector(".sp-bar i"),pct=s.querySelector(".sp-pct"),eta=s.querySelector(".sp-eta"),skip=s.querySelector(".sp-skip");
+var B=window.BOOT={done:{},mark:function(k){if(!B.done[k]){B.done[k]=1;var li=s.querySelector('li[data-k="'+k+'"]');if(li)li.classList.add("ok")}}};
+function leave(ok){if(fin)return;fin=true;if(ok){h.push(Date.now()-t0);h=h.slice(-8);try{localStorage.setItem(KEY,JSON.stringify(h))}catch(e){}}
+bar.style.width="100%";pct.textContent="100%";eta.textContent="ready";s.classList.add("ready");
+setTimeout(function(){s.classList.add("out");setTimeout(function(){s.parentNode&&s.parentNode.removeChild(s)},500)},ok?450:0)}
+B.leave=leave;
+s.addEventListener("click",function(){if(s.classList.contains("canskip"))leave(false)});
+(function loop(){if(fin)return;var t=Date.now()-t0,n=K.filter(function(k){return B.done[k]}).length;
+var tp=0.93*(1-Math.exp(-2.2*t/avg)),sp=n/K.length*0.96,target=Math.max(tp*(n<K.length?0.97:1),sp);
+if(n===K.length&&t>350){leave(true);return}
+shown+=(target-shown)*0.08;bar.style.width=(shown*100).toFixed(1)+"%";pct.textContent=Math.round(shown*100)+"%";
+var left=Math.max(0,Math.round((avg-t)/1000));eta.textContent=t<avg?"usually ~"+Math.round(avg/1000)+"s · "+left+"s left":"almost there…";
+if(t>12000)s.classList.add("canskip");
+if(t>90000){leave(false);return}
+requestAnimationFrame(loop)})()})()</script><script src="splash-deco.js"></script>
+<header id="topbar">
+  <div class="brand"><img src="logo.svg" class="brand-logo" alt=""></div>
+  <button id="btn-me" class="me-btn" title="Your account"></button>
+  <div class="wsw" id="wsw" title="Workspace"><button data-ws="futures" class="on"><span data-ic="futures"></span>MARKET</button><button data-ws="quant"><span data-ic="fx"></span>QUANT</button><button data-ws="flow"><span data-ic="flow"></span>ORDER FLOW</button><button data-ws="world"><span data-ic="globe"></span>WORLD</button><button id="ws-add" title="Create your own tab group (workspace)">+</button></div>
+  <div class="cmd">
+    <span class="prompt">&gt;</span>
+    <input id="symbol" value="NQ=F" spellcheck="false" autocomplete="off" title="Type a Yahoo symbol and press Enter (NQ=F, ES=F, QQQ, NVDA, BTC-USD...)">
+  </div>
+  <div class="tfbar"><div class="intervals" id="intervals"></div><button id="tf-more" class="tf-more" title="All timeframes + custom"><span data-ic="clock"></span> <span data-ic="down" data-sz="11"></span></button><div class="intervals ranges" id="tf-ranges"></div></div>
+  <div class="status"><span id="paper-badge" class="pbadge" title="Paper trading account"></span><button id="btn-watch" class="cbtn on" title="Show / hide the watchlist"><span data-ic="list"></span> LIST</button><button id="btn-quote" class="cbtn" title="Show / hide the quote + DOM panel"><span data-ic="panel"></span> QUOTE</button><button id="btn-settings" class="cbtn" title="Settings (Ctrl+,)"><span data-ic="gear"></span> SETTINGS</button><button id="btn-appfull" class="cbtn" title="Full screen (F11)"><span data-ic="expand"></span> FULL SCREEN</button><span id="feed" class="badge">…</span><span id="clock-ny"></span><span id="clock-lx"></span></div>
+</header>
+<div id="tape"><div id="tape-inner"></div></div>
+<div id="sigbar" class="sigbar"><span class="dim">Loading signals…</span></div>
+
+<section id="world"></section>
+
+<main id="grid">
+  <section class="panel" id="p-watch">
+    <div class="ph gh" id="wl-h" title="Click to open or close"><span id="wl-arrow">▾</span> WATCHLIST<span class="spacer"></span><button class="mini" id="wl-new" title="New list">+ LIST</button></div>
+    <div class="wl-bar" id="wl-tabs"></div>
+    <div class="wl-search"><span class="wl-sic" data-ic="search"></span><input id="wl-q" placeholder="Search & add: nvidia, tesla, btc…" autocomplete="off" spellcheck="false"></div>
+    <div class="wl-scroll"><table id="watch"><thead><tr><th data-k="symbol">SYM</th><th data-k="last">LAST</th><th data-k="change_pct">CHG%</th></tr></thead><tbody></tbody></table></div>
+    <div class="ph gh" id="gh" title="Click to open or close"><span id="gh-arrow">▾</span> RISK GAUGES<span class="spacer"></span><button class="mini" id="gh-pick" title="Choose which gauges to show">CHOOSE</button><button class="mini" id="gh-toggle">CLOSE</button></div>
+    <div id="gh-chips"></div>
+    <div id="gauges"></div>
+  </section>
+
+  <section class="panel" id="p-chart">
+    <div class="ph"><span id="chart-title">NQ=F</span><span id="chart-sub" class="dim"></span><span class="spacer"></span>
+      <button id="btn-levels" class="cbtn" title="Show gamma levels (call wall, put wall, flip, magnet) on the chart"><span data-ic="levels"></span> LEVELS</button><button id="btn-ind" class="cbtn" title="Choose indicators"><span data-ic="fx"></span> INDICATORS</button><button id="btn-replay" class="cbtn" title="Replay: cut the chart at a point and watch it play again"><span>✂</span> REPLAY</button><button id="btn-latest" class="cbtn" title="Reset zoom and jump to the latest bar (Alt+R)"><span data-ic="reset"></span> RESET</button>
+      <button id="btn-layout" class="cbtn" title="Multi-chart: 2 or 4 charts, side by side or stacked"><span data-ic="layers"></span> LAYOUT</button><button id="btn-wide" class="cbtn" title="Wide chart: hide the side panels"><span data-ic="wide"></span> WIDE</button><button id="btn-full" class="cbtn" title="Fullscreen chart (Esc to exit)"><span data-ic="expand"></span> FULL</button><button id="btn-trade" class="cbtn acc" title="Order panel (paper trading)"><span data-ic="briefcase"></span> TRADE</button></div>
+    <div class="chart-body"><div id="draw-bar"></div><canvas id="c-main"></canvas><div id="ind-panel"></div></div>
+    <div id="mc" class="mc"></div>
+  </section>
+
+  <section class="panel" id="p-right">
+    <div class="ph">QUOTE<span class="spacer"></span><span id="tk-acct" class="small"></span></div>
+        <div id="quote"></div>
+    <div class="ph">DOM <span id="dom-src" class="dim small"></span></div>
+    <div id="dom"></div>
+  </section>
+
+  <section class="panel" id="p-bottom">
+    <nav id="tabs">
+      <button data-tab="signals" data-ws="futures" class="on"><span data-ic="signal"></span>SIGNALS</button>
+      <button data-tab="board" data-ws="futures"><span data-ic="target"></span>MARKET BOARD</button>
+      <button data-tab="gamma" data-ws="futures"><span data-ic="layers"></span>GAMMA EXPOSURE</button>
+      
+      <button data-tab="surfx" data-ws="quant"><span data-ic="layers"></span>SURFACES</button>
+      <button data-tab="qa" data-ws="quant">QUANT ANALYSIS</button>
+      <button data-tab="mc" data-ws="quant">MONTE CARLO</button>
+      <button data-tab="var" data-ws="quant">VaR</button>
+      <button data-tab="chain" data-ws="quant">OPTIONS / GREEKS</button>
+      <button data-tab="port" data-ws="quant"><span data-ic="target"></span>PORTFOLIO</button>
+      <button data-tab="vwap" data-ws="futures">VWAP LAB</button>
+      <button data-tab="rt" data-ws="futures"><span data-ic="bolt"></span>REALTIME</button>
+      <button data-tab="paper" data-ws="futures" id="tab-paper-btn" style="display:none"><span data-ic="briefcase"></span>PAPER</button>
+      <button data-tab="fp" data-ws="flow"><span data-ic="layers"></span>FOOTPRINT</button>
+      <button data-tab="hm" data-ws="flow"><span data-ic="signal"></span>BOOKMAP + DOM</button>
+      <button data-tab="lab" data-ws="research">STRATEGY LAB</button>
+      <button data-tab="sharpe" data-ws="research">SHARPE / SORTINO</button>
+      <button data-tab="ff" data-ws="research">FAMA-FRENCH / CAPM</button>
+      <button data-tab="lat" data-ws="research">BINOMIAL LATTICE</button>
+      <button data-tab="pay" data-ws="research">OPTION PRICE &amp; PAYOFF</button>
+      <button data-tab="gbm" data-ws="research">BROWNIAN MOTION</button>
+      <button data-tab="volr" data-ws="research">VOLATILITY RISK</button>
+      <button data-tab="news" data-ws="research">NEWS</button>
+      <span class="spacer"></span><span id="tab-note" class="dim small"></span><button id="maxi" title="maximize the tools panel"><span data-ic="expand"></span></button><button id="theater" title="Big screen: this panel fills the whole window (Esc to leave)"><span data-ic="expand"></span>BIG SCREEN</button><button id="bcol" title="Hide this panel: bigger chart (click again or click a tab to reopen)"><span data-ic="down"></span></button>
+    </nav>
+    <div class="tab on" id="tab-signals"><div id="sg-body" class="sg-body"><div class="note">Loading…</div></div></div>
+    <div class="tab" id="tab-surfx"></div>
+    <div class="tab" id="tab-board"><div id="bd-body" class="sg-body"><div class="note">Loading…</div></div></div>
+    <div class="tab" id="tab-gamma"><div id="gm-body" class="gm-body"><div class="note">Loading…</div></div></div>
+    <div class="tab" id="tab-fp"></div>
+    <div class="tab" id="tab-hm"></div>
+    <div class="tab" id="tab-news"><div id="news"></div></div>
+
+    <div class="tab" id="tab-paper">
+      <div id="paper-body">
+        <div class="controls"><b class="amber">PAPER TRADING</b> <span class="dim">simulated account · orders from the ticket, the chart right-click menu or by dragging order lines</span><span class="spacer"></span>
+          <button id="pp-csv" class="mini">⤓ export CSV</button> <button id="pp-reset" class="mini danger">reset account</button></div>
+        <div class="kv wide pp-kv" id="pp-stats"></div>
+        <div class="pp-grid">
+          <div class="pp-tables"><div class="ph">POSITIONS</div><table class="tbl" id="pp-pos"></table><div class="ph">WORKING ORDERS</div><table class="tbl" id="pp-ord"></table><div class="ph">FILLS</div><table class="tbl" id="pp-fills"></table></div>
+          <canvas id="c-paper"></canvas>
+        </div>
+      </div>
+    </div>
+
+    <div class="tab" id="tab-rt">
+      <div class="controls">Feed <select id="rt-prov"><option value="yahoo">Yahoo: NQ/ES/stocks, free (futures ~10 min delayed)</option><option value="binance">Binance: crypto, real L2 book, no key</option><option value="binanceus">Binance US</option><option value="finnhub">Finnhub: US stocks/ETFs (QQQ≈NQ), free key</option><option value="ibkr">IBKR: NQ/ES futures real-time + L2 (TWS)</option></select>
+        Symbol <input id="rt-sym" value="btcusdt" size="9"> <span id="rt-keywrap" style="display:none">API key <input id="rt-key" size="22" type="password"></span>
+        <button id="rt-go" class="on">CONNECT</button><button id="rt-stop">STOP</button> <span id="rt-status" class="dim"></span></div>
+      <div class="rt-grid">
+        <div class="rt-left rt-card"><div id="rt-help" class="rt-help" style="display:none"></div>
+          <div class="rt-head"><span id="rt-symlbl" class="rt-symlbl"></span><span class="rt-live"><i></i>LIVE</span></div>
+          <div id="rt-last" class="rt-big">—</div>
+          <canvas id="c-rt"></canvas>
+          <div class="kv rt-kpis" id="rt-stats"></div>
+          <div class="rt-flow"><div class="rt-flow-h"><span>AGGRESSOR FLOW</span><span id="rt-flowtxt"></span></div><div class="imb"><i id="rt-imb"></i></div></div>
+        </div>
+        <div class="rt-tape rt-card"><div class="ph">TIME &amp; SALES <span class="rt-stream"><i></i>streaming</span></div><div class="tsh"><span>TIME</span><span>PRICE</span><span>SIZE</span></div><div id="rt-tape"></div></div>
+        <div class="rt-dom rt-card"><div class="ph">LIVE DOM <span id="rt-bookimb" class="small"></span></div><div class="imb imb2"><i id="rt-bookbar"></i></div><div class="domh"><span>BID SIZE</span><span>PRICE</span><span>ASK SIZE</span></div><div id="rt-spread" class="rt-spread"></div><div id="rt-dom"></div></div>
+      </div>
+    </div>
+
+    <div class="tab" id="tab-var"><div id="var-root" class="lb"></div></div>
+    <div class="tab" id="tab-port"><div id="port-root" class="lb"></div></div>
+    <div class="tab" id="tab-sharpe"><div id="sharpe-root" class="lb"></div></div>
+    <div class="tab" id="tab-ff"><div id="ff-root" class="lb"></div></div>
+    <div class="tab" id="tab-lat"><div id="lat-root" class="lb"></div></div>
+    <div class="tab" id="tab-pay"><div id="pay-root" class="lb"></div></div>
+    <div class="tab" id="tab-gbm"><div id="gbm-root" class="lb"></div></div>
+    <div class="tab" id="tab-volr"><div id="volr-root" class="lb"></div></div>
+    <div class="tab" id="tab-lab">
+      <div class="row2"><canvas id="c-eq"></canvas><canvas id="c-uw"></canvas></div>
+      <table class="tbl" id="lab-table"></table>
+    </div>
+
+    <div class="tab" id="tab-mc"><div id="mc-root" class="lb"></div></div>
+    <div class="tab" id="tab-vwap"><div id="vwap-root" class="lb"></div></div>
+    <div class="tab" id="tab-surf">
+      <div class="controls">Underlying <input id="sf-sym" value="QQQ" size="6"> View <select id="sf-mode"><option value="3d">3D (rotating)</option><option value="2d">heatmap</option></select> <button id="sf-run">LOAD</button>
+        <span class="dim">Yahoo has no NQ futures options, so QQQ (Nasdaq-100 ETF) is the proxy. Implied vols are computed from bid/ask mids with Black-Scholes.</span></div>
+      <div class="row2"><div class="col1"><canvas id="c-3d"></canvas><canvas id="c-heat" style="display:none"></canvas></div><div class="col"><canvas id="c-smile"></canvas><canvas id="c-term"></canvas></div></div>
+    </div>
+
+    <div class="tab" id="tab-qa">
+      <div class="qa-grid">
+        <div class="reading" id="qa-read"></div>
+        <canvas id="c-qa-hurst"></canvas><canvas id="c-qa-acf"></canvas><canvas id="c-qa-garch"></canvas>
+        <canvas id="c-qa-hmm"></canvas><canvas id="c-qa-dow"></canvas><canvas id="c-qa-hour"></canvas>
+        <canvas id="c-qa-vol" style="grid-column:span 2"></canvas><div class="reading qa-volcard" id="qa-vol-card"></div>
+      </div>
+    </div>
+
+    <div class="tab" id="tab-chain">
+      <div class="controls">Underlying <input id="ch-sym" size="7" placeholder="auto"> Expiry <select id="ch-exp"></select> <button id="ch-run" class="on">LOAD</button>
+        <span class="dim">Futures use their ETF proxy (NQ→QQQ, ES→SPY). IV and Greeks computed from bid/ask mids. Click any row to read that option.</span></div>
+      <div class="kv inline wide" id="ch-stats"></div>
+      <div class="chain-grid">
+        <div class="chain-wrap"><table class="tbl chain" id="ch-table"></table></div>
+        <div class="col1"><canvas id="c-ch-smile"></canvas><canvas id="c-ch-gex"></canvas></div>
+        <div class="reading" id="ch-read"></div>
+      </div>
+    </div>
+  </section>
+</main>
+<footer id="foot"><span id="errors" class="dim small"></span></footer>
+<script src="charts.js"></script>
+<script src="icons.js"></script>
+<script src="logos.js"></script>
+<script src="settings.js"></script>
+<script src="prochart.js"></script>
+<script src="paper.js"></script>
+<script src="auth.js"></script>
+<script src="app.js"></script>
+<script src="popout.js"></script>
+<script src="tools.js"></script>
+<script src="labs.js"></script>
+<script src="port.js"></script>
+<script src="research.js"></script>
+<script src="futures.js"></script>
+<script src="tabdrag.js"></script>
+<script src="three.min.js"></script>
+<script src="globe3d.js"></script>
+<script src="world.js"></script>
+<script src="flow.js"></script>
+<script src="surfaces.js"></script>
+<script src="layout.js"></script>
+<script src="multi.js"></script>
+<script src="board.js"></script>
+<script>toolsInit(); futuresInit(); FLOW.init(); BOARD.init(); SFX.init(); hydrateIcons();</script>
+</body>
+</html>
