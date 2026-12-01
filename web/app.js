@@ -277,7 +277,9 @@ let _qBusy = false;
 async function quote() {
   if (_qBusy) return; _qBusy = true;
   try {
-    const q = await api('quote?s=' + encodeURIComponent(S.sym));
+    const qs = S.sym;
+    const q = await api('quote?s=' + encodeURIComponent(qs));
+    if (qs !== S.sym) return;   // the symbol changed while waiting: this price belongs to the OLD asset, never draw it
     if (!q || q.error || !(q.last > 0)) return;   // the data source failed: keep the last real numbers (never show the fake fallback price)
     if (q && q.last > 0 && !q.error) { try { PC.tick(q.last); } catch (e) { } try { FLOW.tick(q.last); } catch (e) { } }
     if (window.PAPER) PAPER.feed(S.sym, q.last);

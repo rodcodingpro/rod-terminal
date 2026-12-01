@@ -1141,8 +1141,14 @@ const PC = (() => {
   // a bad print in the free data can make one candle's wick 5% long: cut wicks that are far longer than the body (short time frames only)
   function cleanWicks(d, meta) {
     if (!meta.intraday || !d.o || !d.h || !d.l) return;
-    const lim = 0.02;
-    for (let i = 0; i < d.c.length; i++) { const hi = Math.max(d.o[i], d.c[i]), lo = Math.min(d.o[i], d.c[i]); if (d.h[i] > hi * (1 + lim)) d.h[i] = hi; if (d.l[i] < lo * (1 - lim)) d.l[i] = lo; }
+    const n = d.c.length, lim = 0.02, med = a => { const b = a.slice().sort((x, y) => x - y); return b[b.length >> 1]; };
+    for (let i = 0; i < n; i++) {
+      const w = d.c.slice(Math.max(0, i - 6), Math.min(n, i + 7)), m = med(w);
+      if (!(d.c[i] > 0) || Math.abs(d.c[i] / m - 1) > 0.03) { const f = i > 0 ? d.c[i - 1] : m; d.o[i] = d.h[i] = d.l[i] = d.c[i] = f; continue; }   // whole candle at a wrong price: flat at the previous close
+      for (const k of ['o', 'h', 'l']) if (!(d[k][i] > 0) || Math.abs(d[k][i] / m - 1) > 0.03) d[k][i] = d.c[i];
+      const hi = Math.max(d.o[i], d.c[i]), lo = Math.min(d.o[i], d.c[i]);
+      if (d.h[i] > hi * (1 + lim)) d.h[i] = hi; if (d.l[i] < lo * (1 - lim)) d.l[i] = lo;
+    }
   }
   function reapplyLive() {
     const L = st.live, d = st.d; if (!L) return;
@@ -1174,7 +1180,8 @@ const PC = (() => {
   function tick(p) {
     const d = st.d; if (!d || RP.on || !(p > 0) || !d.c.length) return;
     if (st.lastP !== undefined && st.lastP !== p) st.lastMove = Date.now() / 1000;
-    if (st.lastP && st.lastPSym === st.meta.sym + '|' + st.meta.iv && Math.abs(p / st.lastP - 1) > (isDailyIv(st.meta.iv) ? 0.03 : 0.006) && (st.bad = (st.bad || 0) + 1) < 3) return;   // one-off crazy price: ignore it (a real jump repeats and is accepted)
+    const key = st.meta.sym + '|' + st.meta.iv, ref = (st.lastP && st.lastPSym === key) ? st.lastP : d.c[d.c.length - 1];
+    if (ref > 0 && Math.abs(p / ref - 1) > (isDailyIv(st.meta.iv) ? 0.03 : 0.006) && (st.bad = (st.bad || 0) + 1) < 6) return;   // crazy price: ignore it unless it repeats 6 times in a row (a real jump repeats)
     st.bad = 0;
     st.lastP = p; st.lastPSym = st.meta.sym + '|' + st.meta.iv;
     const r = roll(p); if (r === 'stale') return;

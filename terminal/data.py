@@ -341,6 +341,12 @@ class MarketData:
             df = df.dropna(subset=["Open", "High", "Low", "Close"])
             if len(df) < 5:
                 return df
+            med = df["Close"].rolling(13, center=True, min_periods=3).median()
+            for col in ("Open", "High", "Low"):   # any price more than 3% from its neighbours is a bad print: use the close
+                df.loc[(df[col] / med - 1).abs() > 0.03, col] = df["Close"]
+            df = df[((df["Close"] / med) - 1).abs() <= 0.03]
+            if len(df) < 5:
+                return df
             c = df["Close"]
             # 1) one-bar jump that comes straight back (close far from both neighbours, neighbours close to each other)
             prev, nxt = c.shift(1), c.shift(-1)
