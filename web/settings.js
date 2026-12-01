@@ -75,7 +75,22 @@ const UI = (() => {
       m.onkeydown = e => { if (e.key === 'Escape') end(false); };
     });
   }
-  return { toast, menu, closeMenu, modal, closeModal, ask, sure };
+  // clean confirm card for closing a position / cancelling an order: shows the asset, what will happen, and the P&L
+  function confirmX(o) {
+    return new Promise(res => {
+      const m = document.createElement('div'); m.className = 'cx-bg'; const esc = t => String(t == null ? '' : t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+      let logo = ''; try { logo = (typeof LOGOS !== 'undefined' && LOGOS.html) ? LOGOS.html(o.sym, 44) : ''; } catch (e) { }
+      m.innerHTML = `<div class="cx-card" role="dialog" aria-modal="true"><div class="cx-top">${logo}<div><div class="cx-sym">${esc(o.sym)}</div><div class="cx-sub">${esc(o.sub || '')}</div></div></div>
+        <div class="cx-q">${esc(o.title)}</div>${o.detail ? `<div class="cx-det ${o.cls || ''}">${esc(o.detail)}</div>` : ''}
+        <div class="cx-b"><button class="cx-keep" data-c>${esc(o.keep || 'Keep it')}</button><button class="cx-ok" data-ok>${esc(o.ok || 'Yes, close')}</button></div></div>`;
+      document.body.appendChild(m); const ok = m.querySelector('[data-ok]'), keep = m.querySelector('[data-c]'); keep.focus();
+      const end = v => { m.classList.add('out'); setTimeout(() => m.remove(), 140); res(v); };
+      ok.onclick = () => end(true); keep.onclick = () => end(false);
+      m.addEventListener('mousedown', e => { if (e.target === m) end(false); });
+      m.onkeydown = e => { if (e.key === 'Escape') end(false); else if (e.key === 'Enter' && document.activeElement === ok) end(true); };
+    });
+  }
+  return { toast, menu, closeMenu, modal, closeModal, ask, sure, confirmX };
 })();
 
 
@@ -169,7 +184,7 @@ const SETTINGS = (() => {
     bgType: 'solid', bg2: '#101826', hgrid: true, vgrid: true, hgridColor: '', vgridColor: '', crossColor: '#64748b', crossStyle: 'dashed', crossWidth: 1,
     watermark: 'none', wmColor: '#ffffff', wmOpacity: 6, marginTop: 8, marginBottom: 8, rightBars: 10,
     // trade
-    paperStart: 100000, commFut: 2.25, commStk: 0.005, slipTicks: 1, defQty: 1, tpPts: 40, slPts: 20, showPositions: true, showOrders: true, plMode: 'usd',
+    paperStart: 100000, commFut: 2.25, commStk: 0.005, slipTicks: 1, defQty: 1, tpPts: 40, slPts: 20, showPositions: true, showOrders: true, plMode: 'usd', confirmX: true,
     // alerts & sounds
     sound: true, volume: 60, snd_fillBuy: 'coin', snd_fillSell: 'pop', snd_order: 'click', snd_cancel: 'tick', snd_profit: 'cash', snd_loss: 'down', snd_alert: 'alarm', snd_error: 'beep', snd_button: 'none', toastSecs: 4,
     // workspace
@@ -249,7 +264,7 @@ const SETTINGS = (() => {
         h('Layout') + row('Font size', sel('fontSize', [[11, '11'], [12, '12'], [13, '13'], [14, '14']])) + row(chk('tape', 'Scrolling ticker tape'), '');
       case 'trade': return h('Paper account') + row('Account size', '<b>$100,000</b> <span class="dim">(fixed: you can only reset back to $100,000, not add money)</span>') + row('Futures commission', num('commFut', '$ / contract / side', .01)) + row('Stock commission', num('commStk', '$ / share', .001)) +
         row('Slippage (market & stop)', num('slipTicks', 'ticks')) + h('Order ticket defaults') + row('Quantity', num('defQty')) + row('Take profit', num('tpPts', 'pts')) + row('Stop loss', num('slPts', 'pts')) +
-        h('On the chart') + row(chk('showPositions', 'Show positions'), sel('plMode', [['usd', 'P&L in $'], ['pts', 'P&L in points'], ['pct', 'P&L in %']])) + row(chk('showOrders', 'Show working orders'), '') +
+        h('On the chart') + row(chk('showPositions', 'Show positions'), sel('plMode', [['usd', 'P&L in $'], ['pts', 'P&L in points'], ['pct', 'P&L in %']])) + row(chk('showOrders', 'Show working orders'), '') + row(chk('confirmX', 'Ask me before the ✕ closes a position or cancels an order (shows the asset name)'), '') +
         `<p><button id="set-paper-reset" class="danger">Reset paper account to $100,000</button></p>`;
       case 'workspace': return h('Start-up') + row('Open on', sel('wsDefault', [['futures', 'Futures'], ['research', 'Research'], ['world', 'World']])) +
         h('Layout') + row(chk('sigStrip', 'Signal strip under the ticker tape'), '') + row(chk('logos', 'Company logos next to symbols'), '') + row(chk('compact', 'Compact tables and tiles'), '') +

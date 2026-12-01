@@ -280,7 +280,7 @@ const PC = (() => {
     if (st.creating) drawShape(ctx, st.creating, true);
     if (st.measure) drawShape(ctx, st.measure, false);
     drawLevels(ctx, pw, Y, mainH);
-    drawExternal(ctx, pw, Y, mainH);
+    drawExternal(ctx, pw, Y, mainH); drawMarks(ctx, pw, Y, mainH);
     // last price line
     const last = d.c[n - 1], yl = Y(last), lc = last >= d.o[n - 1] ? C.up : C.down;
     if (O.priceLine !== false) { ctx.setLineDash([2, 3]); ctx.strokeStyle = lc; ctx.beginPath(); ctx.moveTo(0, yl); ctx.lineTo(pw, yl); ctx.stroke(); ctx.setLineDash([]); }
@@ -821,6 +821,22 @@ const PC = (() => {
       ctx.font = FONT; st.g.extBoxes.push({ id: l.id, y: ty, x0: bx, x1: bx + tw, cx0: bx + tw, cx1: bx + tw + cw, drag: !!l.draggable, price: l.price, line: l });
     }
   }
+  function drawMarks(ctx, pw, Y, mainH) {
+    // entry/exit arrows on the exact candle: blue up-arrow = buy (under the candle), red down-arrow = sell (over the candle)
+    try {
+      const marks = (st.ext.marks && st.ext.marks(st.meta.sym)) || [], D = st.d, tt = D.t, n = tt.length, g = st.g;
+      for (const m of marks) {
+        const ts = m.t / 1000; if (!n || ts < tt[0] || ts >= tt[n - 1] + (st.meta.ivSec || 60)) continue;
+        let lo = 0, hi = n - 1; while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (tt[mid] <= ts) lo = mid; else hi = mid - 1; }
+        const x = g.X(lo); if (x < -10 || x > pw + 10) continue;
+        const buy = m.side === 'buy', col = buy ? '#3b82f6' : '#ef4444', yy = buy ? Y(D.l[lo]) + 3 : Y(D.h[lo]) - 3, dir = buy ? 1 : -1, L = 9;
+        if (yy < 0 || yy > mainH) continue;
+        ctx.fillStyle = col; ctx.strokeStyle = '#fff'; ctx.lineWidth = 1; ctx.beginPath();
+        ctx.moveTo(x, yy); ctx.lineTo(x - 3.5, yy + dir * 4.5); ctx.lineTo(x - 1.3, yy + dir * 4.5); ctx.lineTo(x - 1.3, yy + dir * L); ctx.lineTo(x + 1.3, yy + dir * L); ctx.lineTo(x + 1.3, yy + dir * 4.5); ctx.lineTo(x + 3.5, yy + dir * 4.5); ctx.closePath(); ctx.fill(); ctx.stroke();
+        ctx.font = FONT; ctx.lineWidth = 1;
+      }
+    } catch (e) { }
+  }
   function extHit(m) {
     for (const b of (st.g && st.g.extBoxes) || []) {
       if (Math.abs(m.y - b.y) > 9) continue;
@@ -1154,10 +1170,11 @@ const PC = (() => {
     try { st.ha = heikin(d); } catch (e2) { } req();
     if (k < 1) requestAnimationFrame(glide); else st.tw = null;
   }
+  const isDailyIv = iv => /^(1d|1w|1wk|1mo|d|w)/i.test(String(iv || ''));
   function tick(p) {
     const d = st.d; if (!d || RP.on || !(p > 0) || !d.c.length) return;
     if (st.lastP !== undefined && st.lastP !== p) st.lastMove = Date.now() / 1000;
-    if (st.lastP && st.lastPSym === st.meta.sym + '|' + st.meta.iv && Math.abs(p / st.lastP - 1) > 0.03 && (st.bad = (st.bad || 0) + 1) < 3) return;   // one-off crazy price: ignore it (a real jump repeats and is accepted)
+    if (st.lastP && st.lastPSym === st.meta.sym + '|' + st.meta.iv && Math.abs(p / st.lastP - 1) > (isDailyIv(st.meta.iv) ? 0.03 : 0.006) && (st.bad = (st.bad || 0) + 1) < 3) return;   // one-off crazy price: ignore it (a real jump repeats and is accepted)
     st.bad = 0;
     st.lastP = p; st.lastPSym = st.meta.sym + '|' + st.meta.iv;
     const r = roll(p); if (r === 'stale') return;

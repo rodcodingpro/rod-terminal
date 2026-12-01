@@ -45,6 +45,13 @@ const MC = (() => {
       else if (b.dataset.x) { st.panes.splice(i, 1); const n = st.panes.length; st.lay = n >= 4 ? '4' : n === 3 ? '3' : n === 2 ? '2h' : '1'; save(); render(); } });
     if (!document.body.classList.contains('solo')) render();
   }
-  return { init, setLayout, pcw };
+  // top-bar symbol box / watchlist click: with several charts it changes ONLY the selected chart (the one with the green border)
+  function onTop(s) {
+    if (st.lay === '1' || !document.getElementById('p-chart').classList.contains('mc-on') || window.__symSync) return false;
+    const i = Math.min(act, st.panes.length - 1), pn = document.querySelector(`.mc-pane[data-i="${i}"]`); if (!pn || !st.panes[i]) return false;
+    st.panes[i].s = s; save(); const inp = pn.querySelector('.mc-h input'); if (inp) inp.value = s;
+    try { pn.querySelector('iframe').contentWindow.setSymbol(s); } catch (x) { render(); } return true;
+  }
+  return { init, setLayout, pcw, onTop };
 })();
 if (!new URLSearchParams(location.search).get('solo')) window.addEventListener('load', () => MC.init());

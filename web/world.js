@@ -489,7 +489,8 @@ const WORLD = (() => {
   const hue = s => { let h = 0; for (const c of s) h = (h * 31 + c.charCodeAt(0)) % 360; return h; };
   function renderFeed() {
     const feed = $('#w-feed'); if (!feed) return;
-    const items = (F.mode === 'cal' ? cal : news).filter(passes).filter(i => cIdx < 0 || i._cn === cIdx);
+    const t0 = new Date().setHours(0, 0, 0, 0) / 1000;   // calendar starts at TODAY (earlier days are hidden, later days are below: scroll down)
+    const items = (F.mode === 'cal' ? cal.filter(i => i.time >= t0) : news).filter(passes).filter(i => cIdx < 0 || i._cn === cIdx);
     $('#w-count').textContent = items.length + ' shown';
     if (!items.length) { feed.innerHTML = `<div class="note">${(F.mode === 'cal' ? cal : news).length ? 'Nothing matches the folders / currencies you selected.' : (st.newsErr || 'Loading...')}</div>`; return; }
     let h = '';
@@ -505,10 +506,10 @@ const WORLD = (() => {
       h += items.map((it, i) => { const d = day(it.time), hd = d !== last ? `<div class="w-day">${d}</div>` : ''; last = d; const past = it.time * 1000 < Date.now() - 36e5;
         return hd + `<article class="w-ev ${past ? 'past' : ''}" data-i="${i}" data-k="${esc(keyOf(it))}" style="--ic:${IMP[it.impact].c}"><span class="w-tm">${new Date(it.time * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>${folder(IMP[it.impact].c)}<span class="w-cc">${esc(it.ccy)}</span><span class="w-et">${esc(it.title)}</span><span class="w-fp">${it.actual ? 'A ' + esc(it.actual) + ' ' : ''}${it.forecast ? 'F ' + esc(it.forecast) : ''}${it.previous ? ' P ' + esc(it.previous) : ''}</span></article>`; }).join('');
     }
-    feed.innerHTML = h;
+    const keepTop = feed.scrollTop; feed.innerHTML = h;
     const arr = items.slice(0, 90);
     $$('#w-feed [data-k]').forEach(el => { el.onclick = () => { const it = arr[+el.dataset.i]; if (it) select(it); }; });
-    if (F.mode === 'cal') { const nx = $('#w-feed .w-ev:not(.past)'); if (nx) feed.scrollTop = Math.max(0, nx.offsetTop - 60); }
+    if (F.mode === 'cal') { feed.scrollTop = feed.dataset.m === 'cal' ? keepTop : 0; } feed.dataset.m = F.mode;
     if (sel) markFeed(sel, false);
   }
   function markFeed(it, scroll) {

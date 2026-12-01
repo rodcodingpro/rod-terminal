@@ -21,10 +21,10 @@
 
   // ---------- same symbol in every window
   let bc = null; try { bc = new BroadcastChannel('rod-sync'); } catch (e) { }
-  if (bc && typeof setSymbol === 'function') {
+  if (bc && typeof setSymbol === 'function' && !Q.get('solo')) {
     const orig = setSymbol; let mute = false;
     setSymbol = function (s) { const r = orig.apply(this, arguments); if (!mute) { try { bc.postMessage({ sym: S.sym }); } catch (e) { } } return r; };
-    bc.onmessage = e => { const m = e.data || {}; if (m.sym && m.sym !== S.sym) { mute = true; try { setSymbol(m.sym); } finally { mute = false; } } };
+    bc.onmessage = e => { const m = e.data || {}; if (m.sym && m.sym !== S.sym) { mute = true; try { window.__symSync = true; setSymbol(m.sym); } finally { mute = false; window.__symSync = false; } } };
   }
 
   // ---------- open a workspace in a new window

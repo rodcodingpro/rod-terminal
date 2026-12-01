@@ -299,7 +299,7 @@ class MarketData:
     def _bars(self, symbol: str, interval: str = "5m", period: str = "5d") -> pd.DataFrame:
         if self.demo:
             return self._demo_bars(symbol, interval, period)
-        ttl = 15 if interval.endswith("m") else 300
+        ttl = (6 if interval in ("1m", "2m", "5m") else 15) if interval.endswith("m") else 300
         def fetch():
             try:
                 df = None
@@ -322,11 +322,41 @@ class MarketData:
                     raise ValueError("no data returned")
                 if df.index.tz is None:
                     df.index = df.index.tz_localize("America/New_York")
-                return df
+                return self._clean(df, interval)
             except Exception as e:
                 self._fallback(f"bars {symbol} {interval}", e)
                 raise ValueError(f"No real data for {symbol} ({interval}) from Yahoo right now. The app does not invent prices: it will try again on the next refresh.")
         return self.cache.get(("b", symbol, interval, period), ttl, fetch)
+
+    @staticmethod
+    def _clean(df: pd.DataFrame, interval: str) -> pd.DataFrame:
+        """Remove bad prints from Yahoo (zero/NaN prices, one-off spike wicks, one-bar price jumps that
+        reverse at once) so a glitch never draws a giant candle. Real moves are kept."""
+        try:
+            if not interval.endswith("m") or len(df) < 5:
+                return df
+            df = df.copy()
+            for c in ("Open", "High", "Low", "Close"):
+                df.loc[df[c] <= 0, c] = np.nan
+            df = df.dropna(subset=["Open", "High", "Low", "Close"])
+            if len(df) < 5:
+                return df
+            c = df["Close"]
+            # 1) one-bar jump that comes straight back (close far from both neighbours, neighbours close to each other)
+            prev, nxt = c.shift(1), c.shift(-1)
+            jump = ((c / prev - 1).abs() > 0.004) & ((c / nxt - 1).abs() > 0.004) & ((prev / nxt - 1).abs() < 0.002)
+            df = df[~jump.fillna(False)]
+            # 2) wicks: limit High/Low to the body plus a tolerance based on the normal bar range
+            rng = ((df["High"] - df["Low"]) / df["Close"]).rolling(60, min_periods=10).median().bfill()
+            tol = (rng * 4).clip(lower=0.0012, upper=0.02)
+            bh, bl = df[["Open", "Close"]].max(axis=1), df[["Open", "Close"]].min(axis=1)
+            df["High"] = np.minimum(df["High"], bh * (1 + tol))
+            df["Low"] = np.maximum(df["Low"], bl * (1 - tol))
+            df["High"] = np.maximum(df["High"], bh)
+            df["Low"] = np.minimum(df["Low"], bl)
+            return df
+        except Exception:
+            return df
 
     @staticmethod
     def _demo_bars(symbol, interval, period):

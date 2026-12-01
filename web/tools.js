@@ -380,10 +380,13 @@ async function surf3d() {
 const CH = { d: null, side: 'call', i: null, under: null, exp: 0 };
 const f2 = (v, d = 2) => v == null || !isFinite(v) ? '—' : fmt(v, d);
 const pc = (v, d = 1) => v == null || !isFinite(v) ? '—' : (v * 100).toFixed(d) + '%';
-async function chainTab() {
+async function chainTab(silent) {
+  if (silent !== true) silent = false;
   const sym = $('#ch-sym').value.trim() || S.sym;
-  $('#tab-note').textContent = 'loading option chain…';
-  const d = await api(`chain?s=${encodeURIComponent(sym)}&exp=${CH.exp}`); CH.d = d;
+  if (!silent) $('#tab-note').textContent = 'loading option chain…';
+  if (CH.busy) return; CH.busy = true; let d;
+  try { d = await api(`chain?s=${encodeURIComponent(sym)}&exp=${CH.exp}`); } finally { CH.busy = false; }
+  const wrapY = (silent && $('.chain-wrap')) ? $('.chain-wrap').scrollTop : null; CH.silent = silent; CH.d = d;
   if (CH.under !== d.underlying) { CH.under = d.underlying; CH.i = null; }
   $('#ch-exp').innerHTML = d.expiries.map((e, i) => `<option value="${i}" ${i == CH.exp ? 'selected' : ''}>${e}</option>`).join('');
   if (!$('#ch-sym').value) $('#ch-sym').placeholder = d.underlying;
@@ -396,12 +399,49 @@ async function chainTab() {
     ['Dealer GEX', `<b class="${d.gex_total >= 0 ? 'up' : 'down'}">${d.gex_total >= 0 ? '+' : '−'}$${fmt(Math.abs(d.gex_total) / 1e6, 1)}M / 1%</b>`],
     [ivr ? `IV rank (${ivr.name} 1y)` : 'RV percentile 1y', ivr ? pc(ivr.rank, 0) : pc(d.rv_pct, 0)],
   ].map(([k, v]) => `<span>${k}</span><b>${v}</b>`).join('');
-  chTable(); chCharts(); chReading();
+  chTable(); chCharts(); chReading(); ivExtras(d);
+  if (wrapY != null) { const wr = $('.chain-wrap'); if (wr) wr.scrollTop = wrapY; }
   api(`capm?s=${encodeURIComponent(d.underlying)}&bench=SPY&period=3y&rf=${(S.quotes['^IRX'] ? S.quotes['^IRX'].last : 5)}`).then(c => {
     if (CH.d !== d) return; const el = $('#ch-stats'); if (!el) return;
     el.insertAdjacentHTML('beforeend', [['Beta vs SPY', `<b class="${c.beta > 1.1 ? 'down' : ''}">${f2(c.beta)}</b>`], ['Alpha (annual)', `<b class="${c.alpha_ann >= 0 ? 'up' : 'down'}">${c.alpha_ann >= 0 ? '+' : '−'}${pc(Math.abs(c.alpha_ann))}</b>`], ['R² vs SPY', pc(c.r2, 0)], ['Correlation', f2(c.corr)], ['Sharpe (3y)', f2(c.asset.sharpe)]].map(([k, v]) => `<span>${k}</span><b>${v}</b>`).join(''));
   }).catch(() => { });
   $('#tab-note').textContent = `${d.underlying} options · ${d.strikes.length} strikes`;
+}
+
+// ---- more IV information (computed from the chain that is already loaded + the term structure of all expiries)
+function ivAtDelta(o, strikes, target, isCall) {
+  const dl = o.delta, iv = o.iv; let best = null;
+  for (let i = 0; i < strikes.length - 1; i++) {
+    const a = dl[i], b = dl[i + 1]; if (a == null || b == null || iv[i] == null || iv[i + 1] == null) continue;
+    if ((a - target) * (b - target) <= 0 && a !== b) { const f = (target - a) / (b - a); best = iv[i] + f * (iv[i + 1] - iv[i]); break; }
+  }
+  return best;
+}
+CH.hist = CH.hist || {}; CH.term = CH.term || { t: 0, sym: '', d: null };
+function ivExtras(d) {
+  const el = $('#ch-iv'); if (!el) return;
+  const key = d.underlying + '|' + d.expiry, H = CH.hist[key] = CH.hist[key] || [];
+  if (d.atm_iv != null && (!H.length || Date.now() - H.at(-1).t > 4000)) H.push({ t: Date.now(), iv: d.atm_iv }); if (H.length > 400) H.shift();
+  const c25 = ivAtDelta(d.calls, d.strikes, 0.25, true), p25 = ivAtDelta(d.puts, d.strikes, -0.25, false), atm = d.atm_iv;
+  const rr = c25 != null && p25 != null ? c25 - p25 : null, bf = c25 != null && p25 != null && atm != null ? (c25 + p25) / 2 - atm : null;
+  const first = H[0], prev = H.length > 1 ? H.at(-2) : null, sd = (a, b) => (a == null || b == null) ? '—' : `${a - b >= 0 ? '+' : '−'}${(Math.abs(a - b) * 100).toFixed(2)} pts`;
+  const volpts = d.atm_iv != null && d.rv20 != null ? d.atm_iv - d.rv20 : null, dm = d.spot * (d.atm_iv || 0) / Math.sqrt(252);
+  const rows = [
+    ['ATM IV now', `<b class="amber">${pc(atm, 2)}</b>`], ['Change since last refresh', prev ? sd(atm, prev.iv) : '—'], ['Change since you opened', first ? sd(atm, first.iv) : '—'],
+    ['IV − realized (vol points)', volpts == null ? '—' : `<b class="${volpts > 0.03 ? 'down' : volpts < -0.02 ? 'up' : ''}">${volpts >= 0 ? '+' : '−'}${(Math.abs(volpts) * 100).toFixed(1)}</b>`],
+    ['25Δ call IV', pc(c25, 1)], ['25Δ put IV', pc(p25, 1)], ['Risk reversal (call − put)', rr == null ? '—' : `<b class="${rr < 0 ? 'down' : 'up'}">${rr >= 0 ? '+' : '−'}${(Math.abs(rr) * 100).toFixed(1)} pts</b>`],
+    ['Butterfly (wings − ATM)', bf == null ? '—' : `${bf >= 0 ? '+' : '−'}${(Math.abs(bf) * 100).toFixed(1)} pts`],
+    ['Implied move / day', `±${f2(dm)} (${pc(dm / d.spot, 2)})`], ['Implied move to expiry', `±${f2(d.exp_move)} (${pc(d.exp_move / d.spot, 2)})`],
+    [d.iv_index ? d.iv_index.name + ' percentile 1y' : 'RV percentile 1y', pc(d.iv_index ? d.iv_index.pct : d.rv_pct, 0)],
+  ];
+  const sp = H.length > 2 ? (() => { const lo = Math.min(...H.map(x => x.iv)), hi = Math.max(...H.map(x => x.iv)), w = 110, h = 18, r = (hi - lo) || 1e-6;
+    return `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" style="vertical-align:middle"><polyline fill="none" stroke="#f59e0b" stroke-width="1.5" points="${H.map((x, i) => `${(i / (H.length - 1) * w).toFixed(1)},${(h - 2 - (x.iv - lo) / r * (h - 4)).toFixed(1)}`).join(' ')}"/></svg>`; })() : '';
+  el.innerHTML = `<div class="ivx-h">IV DETAIL <span class="dim small">updates by itself ${sp}</span></div><div class="kv inline wide">` + rows.map(([k, v]) => `<span>${k}</span><b>${v}</b>`).join('') + '</div><div id="ch-term" class="dim small">term structure: loading…</div>';
+  // term structure: ATM IV of every expiry (cached 2 min)
+  const paint = tm => { const e = $('#ch-term'); if (!e || !tm || !tm.length) return; const slope = tm.length > 1 ? tm.at(-1).atm_iv - tm[0].atm_iv : 0;
+    e.innerHTML = '<b>Term structure (ATM IV by expiry):</b> ' + tm.slice(0, 10).map(x => `<span class="tag ${x.expiry === d.expiry ? 'a' : ''}">${x.expiry.slice(5)} ${(x.atm_iv * 100).toFixed(1)}%</span>`).join(' ') + ` &nbsp; ${tm.length > 1 && slope < 0 ? '<span class="tag r">INVERTED: near-term fear</span>' : '<span class="tag g">normal (upward)</span>'}`; };
+  if (CH.term.sym === d.underlying && Date.now() - CH.term.t < 120000) paint(CH.term.d);
+  else api('surface?s=' + encodeURIComponent(d.underlying)).then(s => { CH.term = { t: Date.now(), sym: d.underlying, d: s.term }; paint(s.term); }).catch(() => { const e = $('#ch-term'); if (e) e.textContent = ''; });
 }
 function chTable() {
   const d = CH.d, c = d.calls, p = d.puts, cols = [['oi', 0], ['iv', 'p'], ['delta', 3], ['gamma', 4], ['theta', 3], ['vega', 3], ['mid', 2]];
@@ -410,7 +450,7 @@ function chTable() {
   $('#ch-table').innerHTML = head + d.strikes.map((K, i) => `<tr class="${K < d.spot ? 'itm-c' : 'itm-p'} ${K === d.atm_strike ? 'atm' : ''}">` +
     cols.map(([k, dd]) => cell(c, k, dd, i, 'c')).join('') + `<td class="k">${f2(K)}</td>` + [...cols].reverse().map(([k, dd]) => cell(p, k, dd, i, 'p')).join('') + '</tr>').join('');
   $$('#ch-table td[data-i]').forEach(td => td.onclick = () => { CH.side = td.dataset.side; CH.i = +td.dataset.i; chMark(); chReading(); });
-  chMark(); const r = $('#ch-table tr.atm'), wrap = $('.chain-wrap'); if (r) wrap.scrollTop = Math.max(0, r.offsetTop - wrap.clientHeight / 2);
+  chMark(); const r = $('#ch-table tr.atm'), wrap = $('.chain-wrap'); if (r && !CH.silent) wrap.scrollTop = Math.max(0, r.offsetTop - wrap.clientHeight / 2);
 }
 function chMark() { $$('#ch-table td.sel').forEach(t => t.classList.remove('sel')); $$(`#ch-table td[data-i="${CH.i}"][data-side="${CH.side}"]`).forEach(t => t.classList.add('sel')); }
 function chCharts() {
@@ -509,7 +549,10 @@ async function qaTab() {
 function toolsInit() {
   rtInit();
   $('#sf-run').onclick = surf3d; $('#sf-mode').onchange = surf3d;
-  $('#ch-run').onclick = () => { CH.exp = 0; chainTab(); }; $('#ch-exp').onchange = () => { CH.exp = +$('#ch-exp').value; CH.i = null; chainTab(); };
+  $('#ch-run').onclick = () => { CH.exp = 0; chainTab(); }; $('#ch-run').style.display = 'none';   // no LOAD button needed: it loads by itself
+  { let dt = 0; $('#ch-sym').addEventListener('input', () => { clearTimeout(dt); dt = setTimeout(() => { CH.exp = 0; CH.i = null; chainTab(); }, 700); }); }
+  setInterval(() => { if (S.tab === 'chain' && !document.hidden) chainTab(true).catch(() => { }); }, 15000);
+  $('#ch-exp').onchange = () => { CH.exp = +$('#ch-exp').value; CH.i = null; chainTab(); };
   $('#ch-sym').addEventListener('keydown', e => { if (e.key === 'Enter') { CH.exp = 0; chainTab(); } });
   // BIG SCREEN: the tools panel takes the whole window (no watchlist, no chart, no side panel). Esc or the same button leaves.
   const theater = on => { const b = document.body; on = on === undefined ? !b.classList.contains('theater') : on; b.classList.toggle('theater', on); b.classList.toggle('maxi', on); b.classList.toggle('wide', on); $('#theater').classList.toggle('on', on); $('#maxi').classList.remove('on'); [60, 250, 600].forEach(t => setTimeout(() => { try { chart(); if (S.tab !== 'news') openTab(S.tab); } catch (e) { } window.dispatchEvent(new Event('resize')); }, t)); };

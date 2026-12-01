@@ -140,7 +140,7 @@ function renderWatch() {
   $('#watch tbody').innerHTML = list.map(sym => { const q = S.quotes[sym];
     return `<tr data-s="${sym}" draggable="true" class="${sym === S.sym ? 'sel' : ''}"><td><span class="grip">⋮⋮</span>${LOGOS.html(sym, 22)}<span class="wl-nm"><b>${sym}</b><small>${LOGOS.name(sym)}</small></span>${window.PAPER && PAPER.account.pos[sym] ? ' <i class="pdot" title="open paper position"></i>' : ''}</td><td class="${tickCls(sym)}">${q ? px(q.symbol, q.last) : '…'}</td><td class="${q ? cls(q.change_pct) : ''}">${q ? (q.change_pct * 100).toFixed(2) + '%' : ''}<b class="wl-x" data-x="${sym}" title="remove">✕</b></td></tr>`; }).join('')
     || '<tr><td colspan="3" class="dim">Empty list: search above to add symbols.</td></tr>';
-  $$('#watch tr[data-s]').forEach(tr => tr.onclick = e => { if (e.target.dataset.x) return; setSymbol(tr.dataset.s); });
+  $$('#watch tr[data-s]').forEach(tr => tr.onclick = e => { if (e.target.dataset.x) return; userSymbol(tr.dataset.s); });
   $$('#watch [data-x]').forEach(x => x.onclick = () => { WL.lists[WL.active] = WL.lists[WL.active].filter(s => s !== x.dataset.x); wlSave(); renderWLTabs(); renderWatch(); });
   // drag rows to reorder (or drop on another list's tab to copy it there)
   $$('#watch tr[data-s]').forEach(tr => {
@@ -445,18 +445,20 @@ async function openTab(t) {
   $('#tab-note').textContent = '';
   if (typeof TABS[t] !== "function") return;
   try { await TABS[t](); } catch (e) { $('#tab-note').textContent = 'error: ' + e.message; console.error(e); }
+  if (['mc', 'var', 'qa'].includes(t)) setTimeout(() => { const b = document.querySelector('#tab-' + t + ' .lb-go'); const k = t + '|' + S.sym; if (b && openTab._auto !== k) { openTab._auto = k; b.click(); } }, 350);   // Quant tabs run by themselves
   if (window.BOOT && !openTab._first) { openTab._first = 1; BOOT.mark('view'); }
 }
+function userSymbol(s) { setSymbol(s); try { if (typeof MC !== 'undefined' && MC.onTop) MC.onTop(S.sym); } catch (e) { } }
 function setSymbol(s) {
   S.sym = s.toUpperCase().trim(); if (window.PAPER) PAPER.renderTicket(); $('#symbol').value = S.sym; $('#chart-title').innerHTML = LOGOS.html(S.sym, 22) + `<span>${S.sym}</span><small class="ct-name">${LOGOS.name(S.sym)}</small>`; document.title = `${S.sym} · Rod`;
   $$('#watch tr').forEach(tr => tr.classList.toggle('sel', tr.dataset.s === S.sym));
   renderWatch(); chart(); quote(); dom(); if (!['surf', 'var', 'port', 'lat', 'pay', 'gbm', 'rt', 'chain', 'qa'].includes(S.tab)) openTab(S.tab); if (S.tab === 'chain' && !$('#ch-sym').value) { CH.exp = 0; chainTab(); } if (S.tab === 'qa') qaTab();
   if (window.FUTURES) FUTURES.onSymbol();
 }
-if ($('#go')) $('#go').onclick = () => setSymbol($('#symbol').value);
-$('#tape-inner').addEventListener('click', e => { const sp = e.target.closest('#tape-inner > span'); if (sp && sp.querySelector('b')) setSymbol(sp.querySelector('b').textContent); });
-$('#gauges').addEventListener('click', e => { const g = e.target.closest('.gauge'); if (g && g.dataset.s) setSymbol(g.dataset.s); });
-attachSearch($('#symbol'), setSymbol, { hint: 'Enter = open symbol · ↑↓ to choose' });
+if ($('#go')) $('#go').onclick = () => userSymbol($('#symbol').value);
+$('#tape-inner').addEventListener('click', e => { const sp = e.target.closest('#tape-inner > span'); if (sp && sp.querySelector('b')) userSymbol(sp.querySelector('b').textContent); });
+$('#gauges').addEventListener('click', e => { const g = e.target.closest('.gauge'); if (g && g.dataset.s) userSymbol(g.dataset.s); });
+attachSearch($('#symbol'), userSymbol, { hint: 'Enter = open symbol · ↑↓ to choose' });
 attachSearch($('#wl-q'), wlAdd, { clear: true, hint: 'Enter = add to the current list' });
 $('#tf-more').onclick = () => tfMenu(); $('#tf-more').onmouseenter = () => { clearTimeout(tfTimer); tfMenu(true); };
 $('#btn-me').onclick = () => SETTINGS.open('account');
@@ -551,3 +553,6 @@ window.addEventListener('keydown', e => { if (e.key === 'Escape' && document.bod
     } catch (e) { }
   }, 3000);
 })();
+
+// Quant tabs: change any setting and it recalculates by itself (no RUN/LOAD click)
+(() => { let dt = 0; document.addEventListener('change', e => { const bar = e.target.closest && e.target.closest('.lb-bar'); if (!bar) return; if (!['mc', 'var', 'qa', 'port'].includes(S.tab)) return; const go = bar.querySelector('.lb-go'); if (!go) return; clearTimeout(dt); dt = setTimeout(() => go.click(), 500); }); })();

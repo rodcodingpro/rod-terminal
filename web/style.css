@@ -396,3 +396,16 @@ body.bcol #grid{grid-template-rows:minmax(0,1fr) 38px}
 @keyframes fnPulse{0%{transform:scale(1);opacity:.5}100%{transform:scale(2.6);opacity:0}}
 @keyframes fnSweep{0%{transform:translateX(-120%)}100%{transform:translateX(420%)}}
 @media (prefers-reduced-motion:reduce){.feed-notice,.feed-notice *{animation-duration:.01s!important;animation-iteration-count:1!important}.fn-row{opacity:1}}
+.ivx{margin:4px 0 6px}.ivx .ivx-h{font-weight:700;letter-spacing:.06em;font-size:11px;color:var(--accent,#a3e635);margin:2px 0}.ivx #ch-term{margin-top:4px;line-height:1.9}
+/* confirm card for the chart ✕ (clean, smooth) */
+.cx-bg{position:fixed;inset:0;z-index:600;display:flex;align-items:center;justify-content:center;background:rgba(3,6,10,.55);backdrop-filter:blur(3px);animation:cxfade .14s ease-out}
+.cx-bg.out{opacity:0;transition:opacity .14s}
+.cx-card{width:min(360px,92vw);background:var(--panel);border:1px solid var(--line2);border-radius:14px;box-shadow:0 24px 70px rgba(0,0,0,.65);padding:18px 18px 16px;animation:cxpop .18s cubic-bezier(.2,.9,.3,1.2)}
+.cx-top{display:flex;align-items:center;gap:12px}.cx-sym{font-weight:800;font-size:18px;letter-spacing:.04em;color:var(--text)}.cx-sub{font-size:11px;color:var(--dim);margin-top:1px;letter-spacing:.06em;text-transform:uppercase}
+.cx-q{margin:14px 0 8px;font-size:14px;color:var(--text)}
+.cx-det{font-family:var(--mono);font-size:12.5px;padding:9px 11px;border-radius:9px;background:var(--panel2,rgba(255,255,255,.04));border:1px solid var(--line2);color:var(--text)}.cx-det.up{color:var(--up,#22c55e)}.cx-det.down{color:var(--down,#ef4444)}
+.cx-b{display:flex;gap:8px;margin-top:16px}.cx-b button{flex:1;border:0;border-radius:10px;padding:10px 12px;font-weight:700;font-size:13px;cursor:pointer;transition:transform .12s,filter .12s,background .12s}
+.cx-b button:active{transform:scale(.97)}.cx-keep{background:var(--btn,rgba(255,255,255,.08));color:var(--text)}.cx-keep:hover{filter:brightness(1.2)}
+.cx-ok{background:var(--down,#ef4444);color:#fff}.cx-ok:hover{filter:brightness(1.1)}.cx-b button:focus-visible{outline:2px solid var(--accent,#a3e635);outline-offset:2px}
+@keyframes cxfade{from{opacity:0}to{opacity:1}}@keyframes cxpop{from{opacity:0;transform:translateY(8px) scale(.96)}to{opacity:1;transform:none}}
+.cx-top>*:first-child{flex:none;border-radius:50%;box-shadow:0 0 0 3px rgba(255,255,255,.05)}

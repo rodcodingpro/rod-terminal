@@ -9,6 +9,7 @@ const PAPER = (() => {
   };
   const spec = s => { const x = SPEC[s]; if (x) return { pv: x[0], tick: x[1], fut: true }; if (/=F$/.test(s)) return { pv: 1, tick: .01, fut: true }; if (/=X$/.test(s)) return { pv: 1, tick: .0001, fut: false }; return { pv: 1, tick: .01, fut: false }; };
   const cfg = () => SETTINGS.get();
+  const sp0 = s => { const x = spec(s); return x.fut ? 'Futures' : /=X$/.test(s) ? 'FX' : /-USD$/.test(s) ? 'Crypto' : 'Stock'; };
   const dp = s => (typeof dec === 'function' ? dec(s) : 2);
   const START = 100000;   // fixed: the only way to "add" money is to reset to 100K
   const fresh = () => ({ start: START, realized: 0, comm: 0, pos: {}, orders: [], fills: [], eq: [], seq: 1 });
@@ -302,8 +303,17 @@ const PAPER = (() => {
   function init() {
     PC.setExternal({
       lines: chartLines, menu: chartMenu, lineMenu,
+      marks: sym => A.fills.filter(f => f.sym === sym).map(f => ({ t: f.t, p: f.price, side: f.side, qty: f.qty })),
       onDrag: (id, price) => { if (id === 'pos') return; modify(id, price); },
-      onCancel: id => { if (id === 'pos') flatten(S.sym); else cancel(id); },
+      onCancel: id => {
+        const act = () => { if (id === 'pos') flatten(S.sym); else cancel(id); };
+        if (cfg().confirmX === false) return act();
+        const sym = S.sym, d = dp(sym);
+        if (id === 'pos') { const ps = A.pos[sym]; if (!ps || !ps.qty) return act(); const u = unreal(sym);
+          UI.confirmX({ sym, sub: sp0(sym), title: 'Close this position at market?', detail: `${ps.qty > 0 ? 'LONG' : 'SHORT'} ${Math.abs(ps.qty)} @ ${f2(ps.avg, d)}  ·  ${u >= 0 ? '+' : '−'}$${f2(Math.abs(u), 2)} now`, cls: u >= 0 ? 'up' : 'down', ok: 'Close position' }).then(y => { if (y) act(); }); }
+        else { const o = A.orders.find(x => x.id === id); if (!o) return act();
+          UI.confirmX({ sym: o.sym || sym, sub: 'Working order', title: 'Cancel this order?', detail: `${o.side.toUpperCase()} ${o.type.toUpperCase()}${o.tag ? ' ' + o.tag : ''} ${o.qty} @ ${f2(o.price, d)}`, ok: 'Cancel order', keep: 'Keep order' }).then(y => { if (y) act(); }); }
+      },
       order: (side, price) => { const last = PX[S.sym]; place({ sym: S.sym, side, qty: getQty(), type: (side === 'buy') === (price < last) ? 'limit' : 'stop', price }); },
       bracket: (side, entry, tp, sl) => { const last = PX[S.sym]; place({ sym: S.sym, side, qty: getQty(), type: (side === 'buy') === (entry < last) ? 'limit' : 'stop', price: entry, tp, sl }); },
     });

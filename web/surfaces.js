@@ -80,6 +80,9 @@ const SFX = (() => {
     $('#sx-sym').value = S.sym; st.sym = S.sym;
     $('#sx-go').onclick = () => { st.sym = $('#sx-sym').value.trim().toUpperCase() || S.sym; load(true); };
     $('#sx-sym').onkeydown = e => { if (e.key === 'Enter') $('#sx-go').click(); };
+    $('#sx-go').style.display = 'none';   // no LOAD button: it loads by itself when you type a symbol and keeps updating
+    { let dt = 0; $('#sx-sym').addEventListener('input', () => { clearTimeout(dt); dt = setTimeout(() => $('#sx-go').click(), 800); }); }
+    setInterval(() => { if (S.tab === 'surfx' && !document.hidden && !st.loading && built) load(false, true); }, 60000);
     
     $('#sx-cm').onchange = e => { st.cmUser = e.target.value; LS.set('rod.sfx.cm', st.cmUser); render(); };
     $('#sx-win').onchange = e => { st.win = e.target.value; render(); };
@@ -96,9 +99,9 @@ const SFX = (() => {
     build(); if (!st.D.opt && !st.loading) load(false); else render();
     if (three) three.start();
   }
-  async function load(force) {
-    st.loading = true; const sym = st.sym || S.sym; $('#sx-note').textContent = `loading ${sym}...`;
-    $('#sx-read').innerHTML = '<div class="note">Loading option chains and prices...</div>';
+  async function load(force, silent) {
+    st.loading = true; const sym = st.sym || S.sym;
+    if (!silent) { $('#sx-note').textContent = `loading ${sym}...`; $('#sx-read').innerHTML = '<div class="note">Loading option chains and prices...</div>'; }
     const [o, p] = await Promise.allSettled([api('surf_opt?s=' + encodeURIComponent(sym)), api('surf_px?s=' + encodeURIComponent(sym))]);
     st.D = { opt: o.status === 'fulfilled' ? o.value : { ok: false, error: o.reason && o.reason.message }, px: p.status === 'fulfilled' ? p.value : { ok: false } };
     st.loading = false; st.D.sym = sym;
