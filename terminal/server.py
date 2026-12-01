@@ -237,6 +237,24 @@ class API:
         out["underlying"] = s; out["demo"] = bool(self.md.demo)
         return out
 
+    def mread(self, q):
+        """One plain signal from the QQQ or SPY option surfaces (IV, gamma, delta, volume, vanna, volga)."""
+        s = q.get("s", ["QQQ"])[0].upper(); s = self.PROXY.get(s, s)
+        S = self.md.quote(s, book=False)["last"]
+        ch = self.md.option_chains(s, max_exp=10)
+        opt = SF.options(ch, S, self.md.risk_free())
+        rank = rv = None
+        try:
+            v = self.md.closes([self.VOLIDX.get(s, "^VIX")], "1y").iloc[:, 0].dropna()
+            rank = float((v.iloc[:-1] < v.iloc[-1]).mean())
+            d = self.md.bars(s, "1d", "3mo"); lr = np.log(d["Close"].astype(float)).diff().dropna()
+            rv = float(lr.iloc[-20:].std() * math.sqrt(252)) if len(lr) > 15 else None
+        except Exception:
+            pass
+        out = SF.market_read(opt, ch, rank, rv)
+        out["underlying"] = s; out["demo"] = bool(self.md.demo)
+        return out
+
     def surf_px(self, q):
         s = q.get("s", ["NQ=F"])[0]
         out = {"ok": True, "symbol": s, "demo": bool(self.md.demo)}

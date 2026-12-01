@@ -464,7 +464,6 @@ attachSearch($('#symbol'), userSymbol, { hint: 'Enter = open symbol · ↑↓ to
 attachSearch($('#wl-q'), wlAdd, { clear: true, hint: 'Enter = add to the current list' });
 $('#tf-more').onclick = () => tfMenu(); $('#tf-more').onmouseenter = () => { clearTimeout(tfTimer); tfMenu(true); };
 $('#btn-me').onclick = () => SETTINGS.open('account');
-$('#btn-settings').onclick = () => SETTINGS.open('symbol');
 function appFull() {   // the whole app, full screen (desktop app: native window; browser: the page)
   if (window.pywebview && window.pywebview.api && window.pywebview.api.fullscreen) { window.pywebview.api.fullscreen(); return; }
   if (document.fullscreenElement) document.exitFullscreen(); else if (document.documentElement.requestFullscreen) document.documentElement.requestFullscreen().catch(() => { });

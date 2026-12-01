@@ -87,16 +87,27 @@ const FX = (() => {
     const so = SETTINGS.get(), d = await api(`gamma?s=${encodeURIComponent(sym)}&show=${so.gmWindow / 100}&days=${so.gmDays}`); cache.gm[sym] = { t: Date.now(), d }; return d;
   }
 
-  // ------------------------------------------------------------ plain-English reading
-  function headline(d) {
-    const c = d.composite, r = d.rule_stance, lab = c.label;
-    if (lab === 'BUY' && r === 'SHORT') return 'Mixed: the strategies lean BUY but a volatility rule says SHORT. Wait, or trade very small.';
-    if (lab === 'SELL' && r === 'LONG') return 'Mixed: the strategies lean SELL but a volatility rule says LONG. Wait, or trade very small.';
-    if (lab === 'BUY') return r === 'LONG' ? 'Strategies and volatility rules both lean LONG.' : 'Most strategies are long. Bias: LONG.';
-    if (lab === 'SELL') return r === 'SHORT' ? 'Strategies and volatility rules both lean SHORT.' : 'Most strategies are short or out. Bias: SHORT or stay flat.';
-    if (r === 'LONG' || r === 'SHORT') return `Strategies disagree, but a volatility rule says ${r}. Treat it as a weak signal.`;
-    return 'No clear edge right now. Waiting is a position.';
+  // ------------------------------------------------------------ market read from the QQQ / SPY option surfaces
+  const undSym = () => { const v = LS.get('rod.sigUnd', ''); if (v === 'QQQ' || v === 'SPY') return v; return /^(ES|MES|\^GSPC|SPY)/i.test(S.sym) ? 'SPY' : 'QQQ'; };
+  async function getRead(u, force) {
+    const c = cache.rd && cache.rd[u]; if (!force && c && Date.now() - c.t < 60000) return c.d;
+    const d = await api('mread?s=' + u); (cache.rd = cache.rd || {})[u] = { t: Date.now(), d }; return d;
   }
+  const vcol = v => v == null ? 'dim' : v > .05 ? 'up' : v < -.05 ? 'down' : 'dim';
+  function readHtml(r, u) {
+    if (!r || !r.ok) return `<div class="note">Option data for ${u} is not available right now${r && r.error ? ' (' + r.error + ')' : ''}. It retries automatically.</div>`;
+    const st = r.stance, cls = actCls(st), L = r.levels || {};
+    const rows = r.factors.map(x => `<tr><td class="l"><b>${x.name}</b></td><td>${x.val}<small>${x.extra || ''}</small></td>
+      <td><div class="vbar"><i class="${vcol(x.vote)}" style="${x.vote == null ? 'display:none' : x.vote >= 0 ? `left:50%;width:${Math.abs(x.vote) * 50}%` : `right:50%;width:${Math.abs(x.vote) * 50}%`}"></i></div></td>
+      <td class="${vcol(x.vote)}">${x.vote == null ? 'RISK' : x.vote > .05 ? 'UP' : x.vote < -.05 ? 'DOWN' : 'FLAT'}</td><td class="l dim">${x.text}</td></tr>`).join('');
+    return `<div class="rd-wrap"><div class="tile big ${cls}"><small>${u} OPTIONS SIGNAL</small><b>${st}</b><span>score ${sgn(r.score)} &middot; confidence ${r.confidence}</span></div>
+      <div class="rd-txt"><b>${r.headline}</b><div class="dim">${r.sizing} Levels on ${u}: ${L.call_wall ? 'call wall ' + fmt(L.call_wall) : ''}${L.put_wall ? ' &middot; put wall ' + fmt(L.put_wall) : ''}${L.flip ? ' &middot; gamma flip ' + fmt(L.flip) : ''}.</div></div></div>
+      <table class="tbl rdt"><tr><th class="l">Surface</th><th>Now</th><th>Vote</th><th></th><th class="l">What it says</th></tr>${rows}</table>
+      <div class="note">Made from the ${u} option chain (${r.n_exp} nearest expiries): IV, gamma, delta, volume, vanna and volga surfaces. Volga does not vote, it only tells you how careful to be. Dealer-based parts (gamma, vanna) are estimates. This is a filter, not a promise: use a stop.</div>`;
+  }
+
+  // ------------------------------------------------------------ plain-English reading
+  function headline(d) { return d && d.read && d.read.ok ? d.read.headline : 'No clear edge right now. Waiting is a position.'; }
   function regimeText(rg) {
     const st = rg.state === 'LOW' ? 'calm (low)' : rg.state === 'HIGH' ? 'stressed (high)' : 'normal';
     return `${rg.name} is ${rg.last.toFixed(1)}, higher than ${(rg.rank * 100).toFixed(0)}% of the last year: ${st}.`;
@@ -104,14 +115,15 @@ const FX = (() => {
 
   // ------------------------------------------------------------ SIGNALS tab
   async function signalsTab(force) {
-    const body = $('#sg-body'); body.innerHTML = '<div class="note">Computing 27 strategies and 5 volatility rules on 10 years of data...</div>';
+    const body = $('#sg-body'); body.innerHTML = '<div class="note">Reading the option surfaces and 10 years of data...</div>';
     $('#tab-note').textContent = '';
-    let d; try { d = await getSignals(S.sym, force); } catch (e) { body.innerHTML = `<div class="note">Signals error: ${e.message}</div>`; return; }
+    const und = undSym(); let d, rd = null;
+    try { [d, rd] = await Promise.all([getSignals(S.sym, force), getRead(und, force).catch(e => ({ ok: false, error: e.message }))]); } catch (e) { body.innerHTML = `<div class="note">Signals error: ${e.message}</div>`; return; }
+    d.read = rd;
     const c = d.composite, rg = d.regime, ma = d.ma, sz = d.sizing, m = c.metrics, bh = c.bh_metrics;
     const lab = c.label, rs = d.rule_stance;
     const rankPct = (rg.rank * 100).toFixed(0);
     const tiles = `
-      <div class="tile big ${actCls(lab)}"><small>STRATEGY VOTE</small><b>${lab}</b><span>score ${sgn(c.score)} &middot; ${c.n_buy} buy / ${c.n_sell} sell / ${c.n_flat} flat</span></div>
       <div class="tile big ${actCls(rs)}"><small>VOLATILITY RULES</small><b>${rs}</b><span>${d.rules_active.length ? d.rules_active.join(', ') : 'no rule active'}</span></div>
       <div class="tile"><small>${rg.name} (${rg.symbol})</small><b>${rg.last.toFixed(1)}</b><span>${rg.state} &middot; ${rankPct}th percentile</span>
         <div class="rbar"><i style="left:${rankPct}%"></i><u style="left:${rg.lo * 100}%"></u><u style="left:${rg.hi * 100}%"></u></div></div>
@@ -130,17 +142,13 @@ const FX = (() => {
         <tr class="why"><td colspan="9" class="l dim">${r.why}</td></tr>`;
     }).join('');
 
-    const strats = d.strategies.slice().sort((a, b) => (b.voter - a.voter) || (b.sharpe - a.sharpe)).map(s => `<tr class="${s.voter ? '' : 'nv'}">
-      <td class="l">${s.name}${s.voter ? '' : '<small>info only, not in the vote</small>'}</td><td>${tag(s.signal, actCls(s.signal))}</td>
-      <td>${(s.pos * 100).toFixed(0)}%</td><td class="${s.sharpe > 0.5 ? 'up' : s.sharpe < 0 ? 'down' : ''}">${s.sharpe.toFixed(2)}</td>
-      <td class="${s.cagr >= 0 ? 'up' : 'down'}">${(s.cagr * 100).toFixed(1)}%</td><td class="down">${(s.mdd * 100).toFixed(0)}%</td>
-      <td class="${s.ret12m >= 0 ? 'up' : 'down'}">${(s.ret12m * 100).toFixed(1)}%</td></tr>`).join('');
 
     const sizeTxt = sz.contracts > 0 ? `<b>${sz.contracts}</b> contract${sz.contracts > 1 ? 's' : ''}` : sz.micro_contracts > 0 ? `<b>${sz.micro_contracts}</b> micro contract${sz.micro_contracts > 1 ? 's' : ''}` : `<b class="down">0</b> (account too small: one micro contract would risk $${fmt(sz.one_micro_risk, 0)}, more than your $${fmt(sz.risk_usd, 0)} limit)`;
 
     body.innerHTML = `
-      <div class="sg-head"><div class="sg-verdict ${actCls(lab)}">${headline(d)}</div><span class="dim small">${d.symbol} &middot; daily bars to ${d.as_of} &middot; ${d.bars} days of history</span>
+      <div class="sg-head"><div class="sg-verdict ${actCls(rd && rd.ok ? rd.stance : 'WAIT')}">${headline(d)}</div><span class="und-pick" id="und-pick"><small>SIGNAL FROM</small><button data-u="QQQ" class="${und === 'QQQ' ? 'on' : ''}">QQQ</button><button data-u="SPY" class="${und === 'SPY' ? 'on' : ''}">SPY</button></span><span class="dim small">${d.symbol} &middot; daily bars to ${d.as_of} &middot; ${d.bars} days of history</span>
         <button class="mini" id="sg-refresh"><span data-ic="refresh" data-sz="12"></span> refresh</button></div>
+      ${readHtml(rd, und)}
       <div class="tiles">${tiles}</div>
       <div class="sec">Quant dashboard <small>the numbers behind the signals, in plain words</small></div>
       <div class="tiles qd">${(d.quant_stats || []).map(q => `<div class="tile"><small>${q.k}</small><b>${q.fmt === 'pct' ? (q.v * 100).toFixed(2) + '%' : q.fmt === 'pts' ? fmt(q.v, 1) : q.v.toFixed(2)}</b><span>${q.hint}</span></div>`).join('')}</div>
@@ -154,23 +162,13 @@ const FX = (() => {
             <div class="sz-out"><span>ATR(14)</span><b>${fmt(sz.atr)}</b><span>Stop distance</span><b>${fmt(sz.stop_pts)} pts</b><span>Risk per contract</span><b>$${fmt(sz.per_contract_risk, 0)}</b><span>Max loss allowed</span><b>$${fmt(sz.risk_usd, 0)}</b></div>
             <div class="sz-res">Size: ${sizeTxt}</div></div>
         </div>
-        <div class="sg-col">
-          <div class="sec">Combined vote (equal weight) vs buy and hold</div>
-          <canvas id="c-sg-eq"></canvas>
-          <div class="kv wide"><span>Vote CAGR</span><b class="${m.cagr >= 0 ? 'up' : 'down'}">${(m.cagr * 100).toFixed(1)}%</b><span>Buy&hold CAGR</span><b>${(bh.cagr * 100).toFixed(1)}%</b>
-            <span>Vote Sharpe</span><b>${m.sharpe.toFixed(2)}</b><span>Buy&hold Sharpe</span><b>${bh.sharpe.toFixed(2)}</b>
-            <span>Vote max DD</span><b class="down">${(m.mdd * 100).toFixed(0)}%</b><span>Buy&hold max DD</span><b class="down">${(bh.mdd * 100).toFixed(0)}%</b>
-            <span>Time invested</span><b>${(c.exposure * 100).toFixed(0)}%</b><span>Last 12 months</span><b class="${c.ret12m >= 0 ? 'up' : 'down'}">${(c.ret12m * 100).toFixed(1)}%</b></div>
-          <div class="note warn">Back-tests use 2 bps costs and trade at the next bar, but they are still the past. No strategy list can promise profit. Use the vote as a filter and always use a stop.</div>
-        </div>
       </div>`;
     hydrateIcons(body);
-    const step = Math.max(1, Math.floor(c.dates.length / 500)), th = a => a.filter((_, i) => i % step === 0 || i === a.length - 1);
-    QT.lines($('#c-sg-eq'), { x: th(c.dates), series: [{ name: 'Strategy vote', data: th(c.equity), color: '#22c55e', width: 2 }, { name: 'Buy & hold', data: th(c.bh_equity), color: '#64748b' }] }, { log: true, title: 'Equity of $1 (log)', yfmt: v => v.toFixed(2) + 'x' });
     $('#sg-refresh').onclick = () => signalsTab(true);
     const go = () => { SETTINGS.set('sigAcct', Math.max(1000, +$('#sz-acct').value || 50000)); SETTINGS.set('sigRisk', Math.min(10, Math.max(.1, +$('#sz-risk').value || 1))); signalsTab(true); };
     $('#sz-go').onclick = go; $('#sz-acct').onkeydown = $('#sz-risk').onkeydown = e => { if (e.key === 'Enter') go(); };
-    $('#tab-note').textContent = `${d.symbol} · vote ${lab} · rules ${rs}`;
+    $$('#und-pick button').forEach(b => b.onclick = () => { LS.set('rod.sigUnd', b.dataset.u); signalsTab(false); });
+    $('#tab-note').textContent = `${und} · ${rd && rd.ok ? rd.stance : 'no data'}`;
   }
 
   // ------------------------------------------------------------ GAMMA tab
@@ -275,17 +273,18 @@ const FX = (() => {
   }
   async function strip() {
     const el = $('#sigbar'), sym = S.sym; let d;
+    const und = undSym(); let rd = null; try { rd = await getRead(und); } catch (e) { }
     try { d = await getSignals(sym); } catch (e) { if (sym === S.sym) el.innerHTML = `<span class="dim">Signals need daily history for ${sym}: ${e.message}</span>`; return; }
     if (sym !== S.sym) return;
     const c = d.composite, rg = d.regime, ma = d.ma, rs = d.rule_stance;
     let g = '';
     if (cache.gm[sym] && cache.gm[sym].d.ok) { const x = cache.gm[sym].d, f = x.flip_fut; g = `<span class="sb" data-go="gamma"><small>GAMMA</small><b class="${x.regime === 'positive' ? 'up' : 'down'}">${x.regime.toUpperCase()}</b>${f != null ? `<em>flip ${fmt(f, 0)}</em>` : ''}</span>`; }
     el.innerHTML = `<span class="sb sym">${LOGOS.html(sym, 18)}<b>${sym}</b></span>
-      <span class="sb" data-go="signals"><small>VOTE</small>${tag(c.label, actCls(c.label))}<em>${sgn(c.score)}</em></span>
+      <span class="sb" data-go="signals"><small>${und} SIGNAL</small>${rd && rd.ok ? tag(rd.stance, actCls(rd.stance)) + '<em>' + sgn(rd.score) + '</em>' : '<em>...</em>'}</span>
       <span class="sb" data-go="signals"><small>VOL RULES</small>${tag(rs, actCls(rs))}</span>
       <span class="sb" data-go="surfx"><small>${rg.name}</small><b>${rg.last.toFixed(1)}</b><em>${rg.state} (${(rg.rank * 100).toFixed(0)}th pct)</em></span>
       <span class="sb" data-go="board"><small>MA 20/100</small><b class="${ma.state === 'ABOVE' ? 'up' : ma.state === 'BELOW' ? 'down' : ''}">${ma.state}</b><em>${(ma.dist20 * 100).toFixed(1)}% / ${(ma.dist100 * 100).toFixed(1)}%</em></span>${g}
-      <span class="sb grow"><em>${headline(d)}</em></span><button class="mini" id="sb-open">details</button>`;
+      <span class="sb grow"><em>${rd && rd.ok ? rd.headline : ''}</em></span><button class="mini" id="sb-open">details</button>`;
     $('#sb-open').onclick = () => openTab('signals'); $$('#sigbar [data-go]').forEach(x => x.onclick = () => openTab(x.dataset.go));
   }
 
@@ -296,10 +295,10 @@ const FX = (() => {
   function init() {
     TABS.signals = () => signalsTab(); TABS.gamma = () => gammaTab();
     WS.wire();
-    const H = Object.assign({ watch: false, quote: true }, LS.get('rod.hide', {}));
+    const H = Object.assign({ watch: false, quote: true }, LS.get('rod.hide', {})); H.quote = true;   // the quote panel button was removed: keep the panel hidden
     if (!LS.get('rod.hideFix', 0)) { H.watch = false; LS.set('rod.hideFix', 1); }   // the old minimize button saved the watchlist as hidden: show it once
-    const applyHide = () => { document.body.classList.toggle('no-watch', H.watch); document.body.classList.toggle('no-quote', H.quote); $('#btn-watch').classList.toggle('on', !H.watch); $('#btn-quote').classList.toggle('on', !H.quote); LS.set('rod.hide', H); setTimeout(() => { if (typeof PC !== 'undefined') PC.redraw(); }, 60); };
-    $('#btn-watch').onclick = () => { H.watch = !H.watch; applyHide(); }; $('#btn-quote').onclick = () => { H.quote = !H.quote; applyHide(); }; applyHide();
+    const applyHide = () => { document.body.classList.toggle('no-watch', H.watch); document.body.classList.toggle('no-quote', H.quote); $('#btn-watch').classList.toggle('on', !H.watch); LS.set('rod.hide', H); setTimeout(() => { if (typeof PC !== 'undefined') PC.redraw(); }, 60); };
+    $('#btn-watch').onclick = () => { H.watch = !H.watch; applyHide(); }; applyHide();
     WS.set(WS.cur, true);
     const lb = $('#btn-levels'); if (lb) {
       const sync = () => lb.classList.toggle('on', APC().levelsOn());
