@@ -172,14 +172,27 @@ requestAnimationFrame(loop)})()})()</script><script src="splash-deco.js"></scrip
     </div>
 
     <div class="tab" id="tab-chain">
-      <div class="controls">Underlying <input id="ch-sym" size="7" placeholder="auto"> Expiry <select id="ch-exp"></select> <button id="ch-run" class="on">LOAD</button>
-        <span class="dim">Futures use their ETF proxy (NQ→QQQ, ES→SPY). IV and Greeks computed from bid/ask mids. Click any row to read that option.</span></div>
-      <div class="kv inline wide" id="ch-stats"></div>
-      <div id="ch-iv" class="ivx"></div>
-      <div class="chain-grid">
-        <div class="chain-wrap"><table class="tbl chain" id="ch-table"></table></div>
-        <div class="col1"><canvas id="c-ch-smile"></canvas><canvas id="c-ch-gex"></canvas></div>
-        <div class="reading" id="ch-read"></div>
+      <div class="chx">
+        <div class="chx-bar">
+          <label>Underlying <input id="ch-sym" size="7" placeholder="auto"></label>
+          <span class="chx-spot" id="ch-spot"></span>
+          <div class="chx-chips" id="ch-chips"></div>
+          <select id="ch-exp" style="display:none"></select><button id="ch-run" class="on">LOAD</button>
+          <span class="chx-hint">Futures use their ETF proxy (NQ→QQQ, ES→SPY). IV and Greeks come from bid/ask mids. Click any row to read that option.</span>
+        </div>
+        <div class="chx-k5" id="ch-stats"></div>
+        <div class="chx-row">
+          <div class="chx-card"><div class="chx-h"><h3>Implied volatility by strike</h3><label class="chx-opt"><input type="checkbox" id="ch-split"> show call / put IV</label></div><div id="ch-smile" class="chx-svg"></div><p class="chx-note">One line: the market's implied volatility at each strike (out-of-the-money options). The dashed line is what the stock really moved over the last 20 days.</p></div>
+          <div class="chx-card" id="ch-sel"></div>
+        </div>
+        <div class="chx-row">
+          <div class="chx-card"><div class="chx-h"><h3>Greeks and flow by strike</h3><div class="chx-tabs" id="ch-mtabs"></div></div><div id="ch-bars" class="chx-svg"></div></div>
+          <div class="chx-card"><div class="chx-h"><h3>ATM IV by expiry</h3></div><div id="ch-termc" class="chx-svg"></div><p class="chx-note" id="ch-termn"></p></div>
+        </div>
+        <div class="chx-card"><div class="chx-h"><h3>Option chain</h3><span class="chx-sub">calls left, puts right, strike in the middle</span><label class="chx-opt"><input type="checkbox" id="ch-more"> show more columns (gamma, theta, vega, volume)</label></div>
+          <div class="chain-wrap chx-wrap"><table class="tbl chain" id="ch-table"></table></div></div>
+        <details class="chx-card chx-det"><summary><b>Full explanation of the selected option</b><small>every Greek in plain words, buyer vs seller, what the volatility says</small></summary><div class="reading" id="ch-read"></div></details>
+        <details class="chx-card chx-det"><summary><b>More IV detail</b><small>skew, risk reversal, changes since you opened</small></summary><div id="ch-iv" class="ivx"></div></details>
       </div>
     </div>
   </section>

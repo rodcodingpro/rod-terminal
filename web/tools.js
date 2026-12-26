@@ -392,20 +392,9 @@ async function chainTab(silent) {
   $('#ch-exp').innerHTML = d.expiries.map((e, i) => `<option value="${i}" ${i == CH.exp ? 'selected' : ''}>${e}</option>`).join('');
   if (!$('#ch-sym').value) $('#ch-sym').placeholder = d.underlying;
   if (CH.i == null || CH.i >= d.strikes.length) { CH.i = d.strikes.indexOf(d.atm_strike); CH.side = 'call'; }
-  const ivr = d.iv_index;
-  $('#ch-stats').innerHTML = [
-    ['Spot', f2(d.spot)], ['Expiry', `${d.expiry} (${Math.round(d.days)}d)`], ['ATM IV', `<b class="amber">${pc(d.atm_iv)}</b>`], ['Realized vol 20d', pc(d.rv20)],
-    ['IV / RV', `<b class="${d.iv_rv > 1.15 ? 'down' : d.iv_rv < 0.9 ? 'up' : ''}">${f2(d.iv_rv)}</b>`], ['Expected move ±', `${f2(d.exp_move)} (${pc(d.exp_move / d.spot)})`],
-    ['ATM straddle', f2(d.straddle)], ['25Δ skew', pc(d.skew25)], ['Put/Call OI', f2(d.pcr_oi)], ['Max pain', f2(d.max_pain)],
-    ['Dealer GEX', `<b class="${d.gex_total >= 0 ? 'up' : 'down'}">${d.gex_total >= 0 ? '+' : '−'}$${fmt(Math.abs(d.gex_total) / 1e6, 1)}M / 1%</b>`],
-    [ivr ? `IV rank (${ivr.name} 1y)` : 'RV percentile 1y', ivr ? pc(ivr.rank, 0) : pc(d.rv_pct, 0)],
-  ].map(([k, v]) => `<span>${k}</span><b>${v}</b>`).join('');
-  chTable(); chCharts(); chReading(); ivExtras(d);
+  chHeader(d);
+  chTable(); chCharts(); chReading(); chSelected(); ivExtras(d);
   if (wrapY != null) { const wr = $('.chain-wrap'); if (wr) wr.scrollTop = wrapY; }
-  api(`capm?s=${encodeURIComponent(d.underlying)}&bench=SPY&period=3y&rf=${(S.quotes['^IRX'] ? S.quotes['^IRX'].last : 5)}`).then(c => {
-    if (CH.d !== d) return; const el = $('#ch-stats'); if (!el) return;
-    el.insertAdjacentHTML('beforeend', [['Beta vs SPY', `<b class="${c.beta > 1.1 ? 'down' : ''}">${f2(c.beta)}</b>`], ['Alpha (annual)', `<b class="${c.alpha_ann >= 0 ? 'up' : 'down'}">${c.alpha_ann >= 0 ? '+' : '−'}${pc(Math.abs(c.alpha_ann))}</b>`], ['R² vs SPY', pc(c.r2, 0)], ['Correlation', f2(c.corr)], ['Sharpe (3y)', f2(c.asset.sharpe)]].map(([k, v]) => `<span>${k}</span><b>${v}</b>`).join(''));
-  }).catch(() => { });
   $('#tab-note').textContent = `${d.underlying} options · ${d.strikes.length} strikes`;
 }
 
@@ -437,32 +426,131 @@ function ivExtras(d) {
   ];
   const sp = H.length > 2 ? (() => { const lo = Math.min(...H.map(x => x.iv)), hi = Math.max(...H.map(x => x.iv)), w = 110, h = 18, r = (hi - lo) || 1e-6;
     return `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" style="vertical-align:middle"><polyline fill="none" stroke="#f59e0b" stroke-width="1.5" points="${H.map((x, i) => `${(i / (H.length - 1) * w).toFixed(1)},${(h - 2 - (x.iv - lo) / r * (h - 4)).toFixed(1)}`).join(' ')}"/></svg>`; })() : '';
-  el.innerHTML = `<div class="ivx-h">IV DETAIL <span class="dim small">updates by itself ${sp}</span></div><div class="kv inline wide">` + rows.map(([k, v]) => `<span>${k}</span><b>${v}</b>`).join('') + '</div><div id="ch-term" class="dim small">term structure: loading…</div>';
+  el.innerHTML = `<div class="ivx-h">IV DETAIL <span class="dim small">updates by itself ${sp}</span></div><div class="kv inline wide">` + rows.map(([k, v]) => `<span>${k}</span><b>${v}</b>`).join('') + '</div>';
   // term structure: ATM IV of every expiry (cached 2 min)
-  const paint = tm => { const e = $('#ch-term'); if (!e || !tm || !tm.length) return; const slope = tm.length > 1 ? tm.at(-1).atm_iv - tm[0].atm_iv : 0;
-    e.innerHTML = '<b>Term structure (ATM IV by expiry):</b> ' + tm.slice(0, 10).map(x => `<span class="tag ${x.expiry === d.expiry ? 'a' : ''}">${x.expiry.slice(5)} ${(x.atm_iv * 100).toFixed(1)}%</span>`).join(' ') + ` &nbsp; ${tm.length > 1 && slope < 0 ? '<span class="tag r">INVERTED: near-term fear</span>' : '<span class="tag g">normal (upward)</span>'}`; };
-  if (CH.term.sym === d.underlying && Date.now() - CH.term.t < 120000) paint(CH.term.d);
-  else api('surface?s=' + encodeURIComponent(d.underlying)).then(s => { CH.term = { t: Date.now(), sym: d.underlying, d: s.term }; paint(s.term); }).catch(() => { const e = $('#ch-term'); if (e) e.textContent = ''; });
+  if (CH.term.sym === d.underlying && Date.now() - CH.term.t < 120000) chTermDraw(CH.term.d, d);
+  else api('surface?s=' + encodeURIComponent(d.underlying)).then(sv => { CH.term = { t: Date.now(), sym: d.underlying, d: sv.term }; chTermDraw(sv.term, d); }).catch(() => { const e = $('#ch-termc'); if (e) e.innerHTML = ''; });
 }
 function chTable() {
-  const d = CH.d, c = d.calls, p = d.puts, cols = [['oi', 0], ['iv', 'p'], ['delta', 3], ['gamma', 4], ['theta', 3], ['vega', 3], ['mid', 2]];
-  const cell = (o, k, dd, i, side) => `<td class="${side}" data-side="${side === 'c' ? 'call' : 'put'}" data-i="${i}">${dd === 'p' ? pc(o[k][i]) : f2(o[k][i], dd)}</td>`;
-  const head = '<tr><th colspan="7">CALLS</th><th></th><th colspan="7">PUTS</th></tr><tr>' + cols.map(([k]) => `<th>${k === 'oi' ? 'OI' : k === 'iv' ? 'IV' : k}</th>`).join('') + '<th>STRIKE</th>' + [...cols].reverse().map(([k]) => `<th>${k === 'oi' ? 'OI' : k === 'iv' ? 'IV' : k}</th>`).join('') + '</tr>';
-  $('#ch-table').innerHTML = head + d.strikes.map((K, i) => `<tr class="${K < d.spot ? 'itm-c' : 'itm-p'} ${K === d.atm_strike ? 'atm' : ''}">` +
+  const d = CH.d, c = d.calls, p = d.puts, more = $('#ch-more') && $('#ch-more').checked;
+  const cols = more ? [['oi', 0, 'OI'], ['vol', 0, 'Volume'], ['iv', 'p', 'IV'], ['delta', 3, 'Delta'], ['gamma', 4, 'Gamma'], ['theta', 3, 'Theta'], ['vega', 3, 'Vega'], ['mid', 2, 'Mid']] : [['oi', 0, 'OI'], ['iv', 'p', 'IV'], ['delta', 3, 'Delta'], ['mid', 2, 'Mid']];
+  const cell = (o, k, dd, i, side) => `<td class="${side} ${k === 'mid' ? 'mid' : ''}" data-side="${side === 'c' ? 'call' : 'put'}" data-i="${i}">${dd === 'p' ? pc(o[k] ? o[k][i] : null) : f2(o[k] ? o[k][i] : null, dd)}</td>`;
+  const n = cols.length, head = `<tr class="grp"><th colspan="${n}" class="gc">CALLS</th><th></th><th colspan="${n}" class="gp">PUTS</th></tr><tr>` + cols.map(([, , l]) => `<th>${l}</th>`).join('') + '<th class="ks">STRIKE</th>' + [...cols].reverse().map(([, , l]) => `<th>${l}</th>`).join('') + '</tr>';
+  const lo = d.spot * .82, hi = d.spot * 1.18;
+  $('#ch-table').innerHTML = head + d.strikes.map((K, i) => K < lo || K > hi ? '' : `<tr class="${K < d.spot ? 'itm-c' : 'itm-p'} ${K === d.atm_strike ? 'atm' : ''}">` +
     cols.map(([k, dd]) => cell(c, k, dd, i, 'c')).join('') + `<td class="k">${f2(K)}</td>` + [...cols].reverse().map(([k, dd]) => cell(p, k, dd, i, 'p')).join('') + '</tr>').join('');
-  $$('#ch-table td[data-i]').forEach(td => td.onclick = () => { CH.side = td.dataset.side; CH.i = +td.dataset.i; chMark(); chReading(); });
+  $$('#ch-table td[data-i]').forEach(td => td.onclick = () => { CH.side = td.dataset.side; CH.i = +td.dataset.i; chMark(); chReading(); chSelected(); chBars(); });
   chMark(); const r = $('#ch-table tr.atm'), wrap = $('.chain-wrap'); if (r && !CH.silent) wrap.scrollTop = Math.max(0, r.offsetTop - wrap.clientHeight / 2);
 }
 function chMark() { $$('#ch-table td.sel').forEach(t => t.classList.remove('sel')); $$(`#ch-table td[data-i="${CH.i}"][data-side="${CH.side}"]`).forEach(t => t.classList.add('sel')); }
-function chCharts() {
-  const d = CH.d, lab = d.strikes.map(k => fmt(k, 0));
-  QT.lines($('#c-ch-smile'), { x: lab, series: [
-    { name: 'call IV', data: d.calls.iv.map(v => v == null ? null : v * 100), color: '#22c55e' },
-    { name: 'put IV', data: d.puts.iv.map(v => v == null ? null : v * 100), color: '#ef4444' },
-    { name: 'RV20', data: d.strikes.map(() => d.rv20 * 100), color: '#94a3b8', dash: [4, 3] }] },
-    { title: `IV smile ${d.expiry} (spot ${fmt(d.spot)}) vs realized vol`, yfmt: v => v.toFixed(0) + '%', xlen: 6 });
-  QT.bars($('#c-ch-gex'), { labels: lab, series: [{ name: 'GEX', data: d.gex.map(v => (v || 0) / 1e6), color: '#22c55e', colors: d.gex.map(v => v >= 0 ? '#22c55e' : '#ef4444') }] },
-    { title: 'Dealer gamma exposure by strike ($M per 1% move)', yfmt: v => v.toFixed(1), rotate: true });
+
+// ---------------- new Options / Greeks layout: header, IV smile (one line), selected option, greeks by strike, term structure
+const CHM = [['delta', 'Delta'], ['gamma', 'Gamma'], ['theta', 'Theta'], ['vega', 'Vega'], ['oi', 'Open interest'], ['vol', 'Volume'], ['gex', 'Dealer GEX']];
+CH.metric = CH.metric || 'gamma';
+const mdate = e => { try { return new Date(e + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: '2-digit' }); } catch (x) { return e; } };
+function chHeader(d) {
+  const ivr = d.iv_index, rank = ivr ? ivr.rank : d.rv_pct, rankTxt = ivr ? `${ivr.name} rank ${pc(rank, 0)} (1y)` : `realized-vol rank ${pc(rank, 0)} (1y)`;
+  $('#ch-spot').innerHTML = `Spot <b>${f2(d.spot)}</b>`;
+  $('#ch-chips').innerHTML = d.expiries.slice(0, 9).map((e, i) => `<button class="chx-chip ${i == CH.exp ? 'on' : ''}" data-i="${i}">${mdate(e)}${i == CH.exp ? ' · ' + Math.round(d.days) + 'd' : ''}</button>`).join('');
+  $$('#ch-chips button').forEach(b => b.onclick = () => { CH.exp = +b.dataset.i; CH.i = null; chainTab(); });
+  const rr = d.iv_rv, rrTxt = rr > 1.15 ? 'options are expensive' : rr < .9 ? 'options are cheap' : 'fairly priced', pcr = d.pcr_oi, pcrTxt = pcr > 1.2 ? 'more puts: cautious crowd' : pcr < .8 ? 'more calls: optimistic crowd' : 'balanced';
+  const gex = d.gex_total, k = (lab, v, sub, cls = '') => `<div class="chx-k"><small>${lab}</small><b class="${cls}">${v}</b><em>${sub}</em></div>`;
+  $('#ch-stats').innerHTML = k('ATM implied vol', pc(d.atm_iv), `${rankTxt} · realized ${pc(d.rv20)}`) +
+    k('Expected move to expiry', `±${f2(d.exp_move)} pts`, `±${pc(d.exp_move / d.spot)} · range ${f2(d.spot - d.exp_move, 0)} – ${f2(d.spot + d.exp_move, 0)}`) +
+    k('Volatility vs realized', `${f2(rr)}×`, rrTxt, rr > 1.15 ? 'down' : rr < .9 ? 'up' : '') +
+    k('Put / call open interest', f2(pcr), pcrTxt) +
+    k('Dealer gamma', `${gex >= 0 ? '+' : '−'}$${fmt(Math.abs(gex) / 1e6, 1)}M`, `per 1% move · max pain ${f2(d.max_pain, 0)}`, gex >= 0 ? 'up' : 'down');
+}
+const svgEl = (w, h, inner) => `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" style="display:block;font:11px 'JetBrains Mono',Consolas,monospace">${inner}</svg>`;
+const nice = (lo, hi, n = 5) => { const st = (hi - lo) / n, m = Math.pow(10, Math.floor(Math.log10(st || 1))), f = st / m, s2 = (f < 1.5 ? 1 : f < 3.5 ? 2 : f < 7.5 ? 5 : 10) * m, out = []; for (let v = Math.ceil(lo / s2) * s2; v <= hi + 1e-9; v += s2) out.push(+v.toFixed(8)); return out; };
+function chTip(el, html, x, y) {
+  let t = el.querySelector('.chx-tip'); if (!t) { t = document.createElement('div'); t.className = 'chx-tip'; el.appendChild(t); }
+  if (html == null) { t.style.display = 'none'; return; }
+  t.style.display = 'block'; t.innerHTML = html; const w = el.clientWidth; t.style.left = Math.min(w - t.offsetWidth - 4, x + 12) + 'px'; t.style.top = Math.max(0, y - 10) + 'px';
+}
+function chCharts() { chSmile(); chBars(); }
+function chSmile() {
+  const d = CH.d, el = $('#ch-smile'); if (!el) return; const W = Math.max(380, el.clientWidth || 600), H = 300, L = 46, R = 14, T = 22, B = 28, split = $('#ch-split') && $('#ch-split').checked;
+  const idx = d.strikes.map((K, i) => i).filter(i => d.strikes[i] >= d.spot * .8 && d.strikes[i] <= d.spot * 1.2);
+  const one = i => { const K = d.strikes[i], a = K < d.spot ? d.puts.iv[i] : d.calls.iv[i], b = K < d.spot ? d.calls.iv[i] : d.puts.iv[i], v = (a != null && isFinite(a)) ? a : b; return (v != null && isFinite(v)) ? v * 100 : null; };
+  const pts = idx.map(i => [d.strikes[i], one(i), i]).filter(q => q[1] != null);
+  if (pts.length < 2) { el.innerHTML = '<p class="chx-note">Not enough quotes to draw the IV line right now.</p>'; return; }
+  const rv = d.rv20 * 100, ys = pts.map(q => q[1]).concat([rv]);
+  if (split) idx.forEach(i => { [d.calls.iv[i], d.puts.iv[i]].forEach(v => { if (v != null && isFinite(v)) ys.push(v * 100); }); });
+  let lo = Math.min(...ys), hi = Math.max(...ys); const pad = (hi - lo) * .12 || 1; lo -= pad; hi += pad;
+  const k0 = pts[0][0], k1 = pts.at(-1)[0], X = k => L + (k - k0) / (k1 - k0) * (W - L - R), Y = v => T + (hi - v) / (hi - lo) * (H - T - B);
+  let g = ''; nice(lo, hi, 4).forEach(v => { g += `<line x1="${L}" x2="${W - R}" y1="${Y(v)}" y2="${Y(v)}" stroke="#1a2129"/><text x="6" y="${Y(v) + 4}" fill="#7d8b99">${v.toFixed(0)}%</text>`; });
+  nice(k0, k1, 6).forEach(k => { g += `<text x="${X(k)}" y="${H - 8}" fill="#7d8b99" text-anchor="middle">${fmt(k, 0)}</text>`; });
+  const zx0 = X(Math.max(k0, d.spot - d.exp_move)), zx1 = X(Math.min(k1, d.spot + d.exp_move));
+  g += `<rect x="${zx0}" y="${T}" width="${Math.max(0, zx1 - zx0)}" height="${H - T - B}" fill="rgba(255,255,255,.04)"/><text x="${(zx0 + zx1) / 2}" y="${H - B - 6}" fill="#7d8b99" text-anchor="middle" font-size="10">expected move zone</text>`;
+  g += `<line x1="${L}" x2="${W - R}" y1="${Y(rv)}" y2="${Y(rv)}" stroke="#64748b" stroke-dasharray="6 5"/><text x="${W - R - 4}" y="${Y(rv) - 5}" fill="#94a3b8" text-anchor="end">realized vol ${rv.toFixed(1)}%</text>`;
+  if (split) { const ln = (arr, c) => { const q = idx.map(i => [d.strikes[i], arr[i]]).filter(z => z[1] != null && isFinite(z[1])); return `<polyline fill="none" stroke="${c}" stroke-width="1.4" opacity=".8" points="${q.map(z => `${X(z[0]).toFixed(1)},${Y(z[1] * 100).toFixed(1)}`).join(' ')}"/>`; }; g += ln(d.calls.iv, '#22c55e') + ln(d.puts.iv, '#ef4444'); }
+  g += `<polyline fill="none" stroke="#a3e635" stroke-width="3" stroke-linejoin="round" points="${pts.map(q => `${X(q[0]).toFixed(1)},${Y(q[1]).toFixed(1)}`).join(' ')}"/>`;
+  const sx = X(d.spot), ai = d.strikes.indexOf(d.atm_strike), atmv = d.atm_iv != null ? d.atm_iv * 100 : null;
+  g += `<line x1="${sx}" x2="${sx}" y1="${T}" y2="${H - B}" stroke="#fff" stroke-width="1.5"/><rect x="${sx - 34}" y="2" width="68" height="16" rx="3" fill="#fff"/><text x="${sx}" y="14" text-anchor="middle" fill="#000" font-weight="700">spot ${fmt(d.spot, 0)}</text>`;
+  if (atmv != null) g += `<circle cx="${sx}" cy="${Y(atmv)}" r="5" fill="#a3e635" stroke="#000"/><text x="${sx + 9}" y="${Y(atmv) - 8}" fill="#a3e635">ATM ${atmv.toFixed(1)}%</text>`;
+  const si = CH.i != null ? d.strikes[CH.i] : null; if (si != null && si >= k0 && si <= k1) g += `<line x1="${X(si)}" x2="${X(si)}" y1="${T}" y2="${H - B}" stroke="#f59e0b" stroke-dasharray="3 3"/>`;
+  g += '<line id="chx-hv" y1="' + T + '" y2="' + (H - B) + '" stroke="#94a3b8" stroke-dasharray="2 3" style="display:none"/>';
+  el.style.position = 'relative'; el.innerHTML = svgEl(W, H, g);
+  const svg = el.querySelector('svg'), hv = svg.querySelector('#chx-hv');
+  svg.onmousemove = e => { const r = svg.getBoundingClientRect(), mx = e.clientX - r.left; let best = pts[0], bd = 1e9; pts.forEach(q => { const dd = Math.abs(X(q[0]) - mx); if (dd < bd) { bd = dd; best = q; } });
+    hv.setAttribute('x1', X(best[0])); hv.setAttribute('x2', X(best[0])); hv.style.display = ''; const i = best[2];
+    chTip(el, `<b>${f2(best[0])}</b><br>IV ${best[1].toFixed(1)}%<br><span class="dim">call ${pc(d.calls.iv[i])} · put ${pc(d.puts.iv[i])}</span>`, mx, e.clientY - r.top); };
+  svg.onmouseleave = () => { hv.style.display = 'none'; chTip(el, null); };
+  svg.onclick = e => { const r = svg.getBoundingClientRect(), mx = e.clientX - r.left; let best = pts[0], bd = 1e9; pts.forEach(q => { const dd = Math.abs(X(q[0]) - mx); if (dd < bd) { bd = dd; best = q; } }); CH.i = best[2]; CH.side = best[0] < d.spot ? 'put' : 'call'; chMark(); chReading(); chSelected(); chSmile(); chBars(); };
+}
+function chBars() {
+  const d = CH.d, el = $('#ch-bars'); if (!el) return; const m = CH.metric, W = Math.max(380, el.clientWidth || 600), H = 270, L = 12, R = 56, T = 12, B = 26;
+  $('#ch-mtabs').innerHTML = CHM.map(([k, l]) => `<button class="${k === m ? 'on' : ''}" data-m="${k}">${l}</button>`).join('');
+  $$('#ch-mtabs button').forEach(b => b.onclick = () => { CH.metric = b.dataset.m; chBars(); });
+  const idx = d.strikes.map((K, i) => i).filter(i => d.strikes[i] >= d.spot * .88 && d.strikes[i] <= d.spot * 1.12);
+  const val = (o, i, sign) => { const v = o[m] ? o[m][i] : null; return v == null || !isFinite(v) ? 0 : (m === 'delta' || m === 'theta') ? v : sign * Math.abs(v); };
+  const up = idx.map(i => m === 'gex' ? Math.max(0, d.gex[i] || 0) / 1e6 : val(d.calls, i, 1)), dn = idx.map(i => m === 'gex' ? Math.min(0, d.gex[i] || 0) / 1e6 : val(d.puts, i, -1));
+  let hi = Math.max(...up, 1e-9), lo = Math.min(...dn, -1e-9); if (m === 'theta') { hi = Math.max(hi, 0); }
+  if (m === 'delta') { hi = Math.max(hi, 1); lo = Math.min(lo, -1); }
+  const k0 = d.strikes[idx[0]], k1 = d.strikes[idx.at(-1)], pw = W - L - R, bw = Math.max(3, Math.min(22, pw / idx.length * .72)), X = k => L + (k - k0) / (k1 - k0 || 1) * pw, Y = v => T + (hi - v) / (hi - lo) * (H - T - B);
+  const fv = v => m === 'oi' || m === 'vol' ? fmt(v, 0) : m === 'gex' ? v.toFixed(1) + 'M' : Math.abs(v) < .1 ? v.toFixed(4) : v.toFixed(2);
+  let g = ''; nice(lo, hi, 4).forEach(v => { g += `<line x1="${L}" x2="${W - R}" y1="${Y(v)}" y2="${Y(v)}" stroke="${v === 0 ? '#3b4656' : '#1a2129'}"/><text x="${W - R + 6}" y="${Y(v) + 4}" fill="#7d8b99">${fv(v)}</text>`; });
+  nice(k0, k1, 6).forEach(k => { g += `<text x="${X(k)}" y="${H - 8}" fill="#7d8b99" text-anchor="middle">${fmt(k, 0)}</text>`; });
+  idx.forEach((i, j) => { const x = X(d.strikes[i]) - bw / 2, sel = i === CH.i;
+    g += `<rect x="${x.toFixed(1)}" y="${Y(Math.max(up[j], 0))}" width="${bw}" height="${Math.max(0, Y(0) - Y(Math.max(up[j], 0)))}" fill="rgba(34,197,94,.85)" ${sel && CH.side === 'call' ? 'stroke="#fff"' : ''}/>`;
+    g += `<rect x="${x.toFixed(1)}" y="${Y(0)}" width="${bw}" height="${Math.max(0, Y(Math.min(dn[j], 0)) - Y(0))}" fill="rgba(239,68,68,.85)" ${sel && CH.side === 'put' ? 'stroke="#fff"' : ''}/>`; });
+  const sx = X(d.spot); g += `<line x1="${sx}" x2="${sx}" y1="${T}" y2="${H - B}" stroke="#fff" stroke-width="1.4"/><text x="${sx + 5}" y="${T + 10}" fill="#fff" font-size="10">spot</text>`;
+  g += `<text x="${L + 2}" y="${T + 10}" fill="#86e5a6" font-size="10">▲ calls</text><text x="${L + 52}" y="${T + 10}" fill="#f29a9a" font-size="10">▼ puts</text>`;
+  el.style.position = 'relative'; el.innerHTML = svgEl(W, H, g);
+  const svg = el.querySelector('svg');
+  svg.onmousemove = e => { const r = svg.getBoundingClientRect(), mx = e.clientX - r.left; let bj = 0, bd = 1e9; idx.forEach((i, j) => { const dd = Math.abs(X(d.strikes[i]) - mx); if (dd < bd) { bd = dd; bj = j; } });
+    chTip(el, `<b>${f2(d.strikes[idx[bj]])}</b><br><span class="up">calls ${fv(up[bj])}</span><br><span class="down">puts ${fv(dn[bj])}</span>`, mx, e.clientY - r.top); };
+  svg.onmouseleave = () => chTip(el, null);
+  svg.onclick = e => { const r = svg.getBoundingClientRect(), mx = e.clientX - r.left; let bj = 0, bd = 1e9; idx.forEach((i, j) => { const dd = Math.abs(X(d.strikes[i]) - mx); if (dd < bd) { bd = dd; bj = j; } }); CH.i = idx[bj]; CH.side = d.strikes[idx[bj]] < d.spot ? 'put' : 'call'; chMark(); chReading(); chSelected(); chSmile(); chBars(); };
+}
+function chTermDraw(tm, d) {
+  const el = $('#ch-termc'); if (!el) return; if (!tm || tm.length < 2) { el.innerHTML = '<p class="chx-note">Not enough expiries to draw the term structure.</p>'; return; }
+  const q = tm.slice(0, 10).map(x => [Math.round(x.T * 365), x.atm_iv * 100, x.expiry]), W = Math.max(300, el.clientWidth || 420), H = 270, L = 12, R = 48, T = 14, B = 28;
+  let lo = Math.min(...q.map(a => a[1])), hi = Math.max(...q.map(a => a[1])); const pad = (hi - lo) * .25 || 1; lo -= pad; hi += pad;
+  const X = j => L + 14 + j / (q.length - 1) * (W - L - R - 28), Y = v => T + (hi - v) / (hi - lo) * (H - T - B);
+  let g = ''; nice(lo, hi, 4).forEach(v => { g += `<line x1="${L}" x2="${W - R}" y1="${Y(v)}" y2="${Y(v)}" stroke="#1a2129"/><text x="${W - R + 6}" y="${Y(v) + 4}" fill="#7d8b99">${v.toFixed(0)}%</text>`; });
+  g += `<polyline fill="none" stroke="#f59e0b" stroke-width="3" points="${q.map((a, j) => `${X(j).toFixed(1)},${Y(a[1]).toFixed(1)}`).join(' ')}"/>`;
+  q.forEach((a, j) => { const cur = a[2] === d.expiry; g += `<circle cx="${X(j)}" cy="${Y(a[1])}" r="${cur ? 6 : 4}" fill="${cur ? '#fff' : '#f59e0b'}" stroke="#000"/><text x="${X(j)}" y="${H - 8}" fill="${cur ? '#fff' : '#7d8b99'}" text-anchor="middle">${a[0]}d</text><text x="${X(j)}" y="${Y(a[1]) - 10}" fill="#d7dee8" text-anchor="middle" font-size="10">${a[1].toFixed(1)}</text>`; });
+  el.innerHTML = svgEl(W, H, g);
+  const slope = q.at(-1)[1] - q[0][1];
+  $('#ch-termn').innerHTML = slope < 0 ? '<span class="tag r">INVERTED</span> Short-dated options cost the most: the market is nervous about the near term.' : '<span class="tag g">NORMAL</span> Longer-dated options cost more: calm, usual picture.';
+}
+function chSelected() {
+  const d = CH.d, el = $('#ch-sel'); if (!el) return; const side = CH.side, i = CH.i, o = side === 'call' ? d.calls : d.puts, K = d.strikes[i], g = k => o[k] ? o[k][i] : null, iv = g('iv'), mid = g('mid');
+  const head = `<div class="chx-h"><h3>${d.underlying} ${mdate(d.expiry)} · ${f2(K, K % 1 ? 2 : 0)} ${side}</h3></div>`;
+  if (iv == null || !isFinite(iv) || mid == null) { el.innerHTML = head + '<p class="chx-note">No valid quote for this contract. Click another strike.</p>'; return; }
+  const delta = g('delta'), gamma = g('gamma'), theta = g('theta'), vega = g('vega'), rho = g('rho'), S0 = d.spot;
+  const mx = k => Math.max(1e-9, ...d.strikes.map((_, j) => Math.abs(((side === 'call' ? d.calls : d.puts)[k] || [])[j] || 0)));
+  const bx = (lab, v, dd, max, neg) => `<div><small>${lab}</small><b>${f2(v, dd)}</b><i><u style="width:${Math.min(100, Math.abs(v) / max * 100).toFixed(0)}%;${neg ? 'background:#f29a9a' : ''}"></u></i></div>`;
+  const be = side === 'call' ? K + mid : K - mid;
+  el.innerHTML = head + `<p class="chx-price">$${f2(mid)} <span>per share · $${f2(mid * 100, 0)} per contract</span></p>
+    <div class="chx-gr">${bx('DELTA', delta, 2, 1)}${bx('GAMMA', gamma, 3, mx('gamma'))}${bx('THETA', theta, 2, mx('theta'), true)}${bx('VEGA', vega, 2, mx('vega'))}${bx('RHO', rho, 2, mx('rho'))}</div>
+    <p><b>Delta:</b> moves about $${f2(Math.abs(delta))} for each $1 in ${d.underlying}. Chance of finishing in the money: ${pc(g('pitm'), 0)}.</p>
+    <p><b>Gamma:</b> delta changes by ${f2(gamma, 3)} for each $1 move.</p>
+    <p><b>Theta:</b> loses $${f2(Math.abs(theta * 100), 0)} a day if nothing moves.</p>
+    <p><b>Vega:</b> +1 vol point adds $${f2(vega * 100, 0)}. This option's IV is ${pc(iv)}.</p>
+    <p><b>Buyer</b> pays $${f2(mid * 100, 0)} and breaks even at ${f2(be)}. <b>Seller</b> keeps $${f2(mid * 100, 0)} unless ${d.underlying} ends ${side === 'call' ? 'above' : 'below'} ${f2(be)}.</p>`;
 }
 function chReading() {
   const d = CH.d, side = CH.side, i = CH.i, o = side === 'call' ? d.calls : d.puts, K = d.strikes[i], g = k => o[k][i];
@@ -553,6 +641,8 @@ function toolsInit() {
   $('#ch-run').onclick = () => { CH.exp = 0; chainTab(); }; $('#ch-run').style.display = 'none';   // no LOAD button needed: it loads by itself
   { let dt = 0; $('#ch-sym').addEventListener('input', () => { clearTimeout(dt); dt = setTimeout(() => { CH.exp = 0; CH.i = null; chainTab(); }, 700); }); }
   setInterval(() => { if (S.tab === 'chain' && !document.hidden) chainTab(true).catch(() => { }); }, 15000);
+  $('#ch-split').onchange = chSmile; $('#ch-more').onchange = chTable;
+  window.addEventListener('resize', () => { if (S.tab === 'chain' && CH.d) { chSmile(); chBars(); chTermDraw((CH.term || {}).d, CH.d); } });
   $('#ch-exp').onchange = () => { CH.exp = +$('#ch-exp').value; CH.i = null; chainTab(); };
   $('#ch-sym').addEventListener('keydown', e => { if (e.key === 'Enter') { CH.exp = 0; chainTab(); } });
   // BIG SCREEN: the tools panel takes the whole window (no watchlist, no chart, no side panel). Esc or the same button leaves.
