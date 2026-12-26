@@ -197,15 +197,21 @@ class API:
         """Gamma levels (call wall, put wall, gamma flip, magnet) from the ETF option chain, mapped to the futures price."""
         s = q.get("s", ["NQ=F"])[0].upper()
         proxy = self.PROXY.get(s, s)
-        S = self.md.quote(proxy, book=False)["last"]
-        out = G.gamma_levels(self.md.option_chains(proxy, max_exp=12), S, self.md.risk_free(), max_days=float(q.get("days", [45])[0]), show=float(q.get("show", [0.12])[0]))
+        qt = self.md.quote(proxy, book=False) or {}
+        S = qt.get("last") or 0.0
+        if S <= 0:
+            return {"ok": False, "error": f"No live price for {proxy} right now (Yahoo not answering). Press refresh in a moment.", "spot": 0, "symbol": s, "underlying": proxy}
+        chains = self.md.option_chains(proxy, max_exp=12)
+        if not chains:
+            return {"ok": False, "error": f"No option chain for {proxy} from Yahoo right now. Press refresh in a moment.", "spot": S, "symbol": s, "underlying": proxy}
+        out = G.gamma_levels(chains, S, self.md.risk_free(), max_days=float(q.get("days", [45])[0]), show=float(q.get("show", [0.12])[0]))
         out.update({"symbol": s, "underlying": proxy, "demo": self.md.demo})
         if not out.get("ok"):
             return out
         ratio = 1.0
         if proxy != s:
             try:
-                ratio = self.md.quote(s, book=False)["last"] / S
+                ratio = (self.md.quote(s, book=False) or {}).get("last", 0) / S or 1.0
             except Exception:
                 ratio = 1.0
         out["ratio"] = ratio
@@ -581,7 +587,11 @@ def make_handler(api: API, auth=None, store=None):
                     return self._send(200, json.dumps(data, separators=(",", ":")).encode())
                 except Exception as e:
                     traceback.print_exc()
-                    return self._send(500, json.dumps({"error": f"{type(e).__name__}: {e}"}).encode())
+                    try:
+                        fr = traceback.extract_tb(e.__traceback__)[-1]; where = f" [at {Path(fr.filename).name}:{fr.lineno} in {fr.name}]"
+                    except Exception:
+                        where = ""
+                    return self._send(500, json.dumps({"error": f"{type(e).__name__}: {e}{where}"}).encode())
             path = (WEB / (u.path.lstrip("/") or "index.html")).resolve()
             if WEB not in path.parents and path != WEB / "index.html" or not path.is_file():
                 return self._send(404, b"not found", "text/plain")
