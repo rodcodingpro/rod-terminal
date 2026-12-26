@@ -23,6 +23,7 @@ from . import board as BD
 from . import surfaces as SF
 from . import rithmic as RT
 from . import range_model as RG
+from . import meanrev as MR
 from . import research as RS
 from .data import WATCHLIST, MarketData
 
@@ -300,6 +301,16 @@ class API:
         out["symbol"] = s
         out["demo"] = bool(self.md.demo)
         c[s] = (time.time(), out)
+        return out
+
+    def meanrev(self, q):
+        """Ornstein-Uhlenbeck mean reversion of VIX and VXN (fit by regression, plus simulated paths)."""
+        out = {"ok": True}
+        for key, sym, nm in (("vix", "^VIX", "VIX"), ("vxn", "^VXN", "VXN")):
+            try:
+                out[key] = MR.report(self.md.closes([sym], "10y").iloc[:, 0], nm)
+            except Exception as e:
+                out[key] = {"ok": False, "error": str(e)}
         return out
 
     def volvol(self, q):

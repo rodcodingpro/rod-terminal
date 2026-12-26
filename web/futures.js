@@ -136,6 +136,62 @@ const FX = (() => {
       <div class="note"><b>Sharpe ratio = (return &minus; risk-free rate) &divide; risk.</b> It tells how much return you got for each unit of risk (the swings in price). Above 1 is good, 0 to 1 is weak, below 0 means you lost money. Return and risk are yearly numbers made from the daily changes (&times;${r.periods_per_year} days for return, &times;&radic;${r.periods_per_year} for risk). I use a risk-free rate of ${(r.rf * 100).toFixed(0)}% to keep it simple. A short period (1 month) jumps around a lot, so trust the longer ones more. This is the past of ${sym}, it is not a promise.</div>`;
   }
 
+
+  // ------------------------------------------------------------ mean reversion of VIX / VXN (Ornstein-Uhlenbeck, simulated)
+  async function getMR(force) {
+    const c = cache.mr; if (!force && c && Date.now() - c.t < 900000) return c.d;
+    const d = await api('meanrev'); cache.mr = { t: Date.now(), d }; return d;
+  }
+  function mrHtml(m) {
+    if (!m || !m.ok) return '';
+    const card = (k, x) => {
+      if (!x || x.error) return `<div class="mr-card"><b>${k.toUpperCase()}</b> <span class="dim">not available right now</span></div>`;
+      if (!x.hist) return `<div class="mr-card"><b>${x.name || k.toUpperCase()}</b> <span class="dim">no mean reversion found in the data (the pull back to an average is too weak to measure)</span></div>`;
+      const ev = x.t < -3.5 ? ['strong', 'up'] : x.t < -2 ? ['moderate', 'amber'] : ['weak', 'down'], below = x.last < x.theta, pct = Math.abs(x.last / x.theta - 1) * 100;
+      const tile = (a, b, c) => `<div class="mr-k"><small>${a}</small><b>${b}</b><em>${c}</em></div>`;
+      return `<div class="mr-card"><div class="mr-h"><b>${x.name}</b><span>${below ? 'below' : 'above'} its usual level by ${pct.toFixed(0)}%  ·  evidence of mean reversion: <b class="${ev[1]}">${ev[0]}</b> (t = ${x.t.toFixed(1)})</span></div>
+        <div class="mr-ks">${tile('Mean level', x.theta.toFixed(1), 'where it gets pulled back to')}${tile('Now', x.last.toFixed(1), (x.z >= 0 ? '+' : '') + x.z.toFixed(1) + ' typical swings from the mean')}
+          ${tile('Half-life', x.half_life_days < 400 ? x.half_life_days.toFixed(0) + ' days' : '—', 'time to close half of the gap')}${tile('Speed', x.kappa.toFixed(1) + ' / year', 'the leash: higher = pulls faster')}
+          ${tile('In about 1 month', x.pull_1m.toFixed(1), 'average of the simulated paths')}${tile('Typical swing', '&plusmn;' + x.sd_inf.toFixed(1), 'normal distance from the mean')}</div>
+        <canvas class="mr-cv" data-k="${k}" height="320"></canvas></div>`;
+    };
+    return `<div class="sec">Mean reversion <small>Ornstein-Uhlenbeck: how VIX and VXN are pulled back to their average</small></div>${card('vix', m.vix)}${card('vxn', m.vxn)}
+      <div class="note"><b>How to read the chart.</b> Green = the last year. Dashed line = the <b>mean level</b> the model says it is pulled back to. The thin grey lines are <b>simulated futures</b> of the model (24 of 3,000 shown): each one is a random walk with a leash to the mean. The orange fan shows where 50% (dark) and 90% (light) of the simulations end up over the next ${(m.vix && m.vix.days) || 60} trading days, and the orange line is the median.
+      The model is fitted on ${m.vix && m.vix.n ? Math.round(m.vix.n / 252) + ' years' : 'many years'} of daily closes with one regression: <i>change tomorrow = a + b &times; level today</i>. Mean = &minus;a/b, half-life = ln2 / ln(1/(1+b)). It is a <b>tendency, not a promise</b>: in a crisis (2008, 2020) VIX can stay far above its mean for months. This is a calculation, not advice.</div>`;
+  }
+  function mrDraw(m) {
+    if (!m || !m.ok) return;
+    document.querySelectorAll('.mr-cv').forEach(cv => {
+      const x = m[cv.dataset.k]; if (!x || !x.hist || !x.sim) return;
+      const { ctx, w, h } = QT.setup(cv), L = 10, R = 62, T = 14, B = 26, pw = w - L - R, ph = h - T - B, H = x.hist.v.length, D = x.days, N = H - 1 + D;
+      const sim = x.sim, all = [...x.hist.v, ...sim.p05, ...sim.p95, x.theta - x.sd_inf, x.theta + x.sd_inf];
+      let lo = Math.min(...all) * .95, hi = Math.max(...all) * 1.04; const X = i => L + i / N * pw, Y = v => T + (hi - v) / (hi - lo) * ph;
+      ctx.font = '11px "JetBrains Mono",Consolas,monospace'; ctx.textBaseline = 'middle';
+      ctx.strokeStyle = 'rgba(255,255,255,.06)'; ctx.fillStyle = '#7d8b99'; ctx.textAlign = 'left';
+      for (const t of QT.niceTicks(lo, hi, 6)) { const y = Math.round(Y(t)) + .5; ctx.beginPath(); ctx.moveTo(L, y); ctx.lineTo(L + pw, y); ctx.stroke(); ctx.fillText(t.toFixed(0), L + pw + 8, y); }
+      // typical-distance band around the mean
+      ctx.fillStyle = 'rgba(59,130,246,.08)'; ctx.fillRect(L, Y(x.theta + x.sd_inf), pw, Y(x.theta - x.sd_inf) - Y(x.theta + x.sd_inf));
+      // simulation fan (90% and 50%) from "now"
+      const fan = (a, b, col) => { ctx.fillStyle = col; ctx.beginPath(); for (let t = 0; t <= D; t++) ctx[t ? 'lineTo' : 'moveTo'](X(H - 1 + t), Y(sim[b][t])); for (let t = D; t >= 0; t--) ctx.lineTo(X(H - 1 + t), Y(sim[a][t])); ctx.closePath(); ctx.fill(); };
+      fan('p05', 'p95', 'rgba(245,158,11,.12)'); fan('p25', 'p75', 'rgba(245,158,11,.22)');
+      ctx.lineWidth = 1; ctx.strokeStyle = 'rgba(148,163,184,.22)';
+      for (const p of sim.paths) { ctx.beginPath(); p.forEach((v, t) => ctx[t ? 'lineTo' : 'moveTo'](X(H - 1 + t), Y(v))); ctx.stroke(); }
+      // history
+      ctx.lineWidth = 1.8; ctx.strokeStyle = '#a3e635'; ctx.beginPath(); x.hist.v.forEach((v, i) => ctx[i ? 'lineTo' : 'moveTo'](X(i), Y(v))); ctx.stroke();
+      ctx.lineWidth = 2.2; ctx.strokeStyle = '#f59e0b'; ctx.beginPath(); sim.p50.forEach((v, t) => ctx[t ? 'lineTo' : 'moveTo'](X(H - 1 + t), Y(v))); ctx.stroke();
+      // mean level
+      ctx.lineWidth = 1.5; ctx.setLineDash([7, 5]); ctx.strokeStyle = '#e8f0f6'; ctx.beginPath(); ctx.moveTo(L, Y(x.theta)); ctx.lineTo(L + pw, Y(x.theta)); ctx.stroke(); ctx.setLineDash([]);
+      ctx.fillStyle = '#e8f0f6'; ctx.textAlign = 'left'; ctx.fillText('mean ' + x.theta.toFixed(1), L + 6, Y(x.theta) - 9);
+      // now
+      ctx.strokeStyle = 'rgba(255,255,255,.25)'; ctx.setLineDash([3, 4]); ctx.beginPath(); ctx.moveTo(X(H - 1), T); ctx.lineTo(X(H - 1), T + ph); ctx.stroke(); ctx.setLineDash([]);
+      ctx.fillStyle = '#a3e635'; ctx.beginPath(); ctx.arc(X(H - 1), Y(x.last), 4, 0, 7); ctx.fill(); ctx.textAlign = 'right'; ctx.fillText(x.name + ' ' + x.last.toFixed(1), X(H - 1) - 8, Y(x.last) - 11);
+      // x labels
+      ctx.fillStyle = '#7d8b99'; ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic';
+      [0, Math.round(H / 2)].forEach(i => ctx.fillText(x.hist.dates[i], Math.min(Math.max(X(i), L + 30), L + pw - 30), h - 8));
+      ctx.fillText('now', X(H - 1), h - 8); ctx.fillText('+' + D + ' days (simulated)', X(H - 1 + D * .5) + 18, h - 8);
+    });
+  }
+
   // ------------------------------------------------------------ expected move from VIX / VXN (index level / sqrt(252))
   async function getVV(force) {
     const c = cache.vv; if (!force && c && Date.now() - c.t < 600000) return c.d;
@@ -201,8 +257,9 @@ const FX = (() => {
     $('#tab-note').textContent = '';
     const und = undSym(); let d, rd = null;
     let rgd = null, vvd = null;
-    let shd = null; const shSym = S.sym;
+    let shd = null, mrd = null; const shSym = S.sym;
     getSharpe(shSym, force).then(x => { shd = x; const e = $('#sh-slot'); if (e && shSym === S.sym) e.innerHTML = sharpeHtml(x, shSym); }).catch(() => { });
+    getMR(force).then(x => { mrd = x; const e = $('#mr-slot'); if (e) { e.innerHTML = mrHtml(x); requestAnimationFrame(() => mrDraw(x)); } }).catch(() => { });
     getVV(force).then(x => { vvd = x; const e = $('#vv-slot'); if (e) e.innerHTML = volvolHtml(x); }).catch(() => { });
     try { [d, rd, rgd] = await Promise.all([getSignals(S.sym, force), getRead(und, force).catch(e => ({ ok: false, error: e.message })), (GAMMA_SYMS.has(S.sym) ? getRange(S.sym, force).catch(e => ({ ok: false, error: e.message })) : null)]); } catch (e) { body.innerHTML = `<div class="note">Signals error: ${e.message}</div>`; return; }
     d.read = rd;
@@ -239,6 +296,7 @@ const FX = (() => {
       ${ivMoveHtml()}
       <div id="sh-slot">${shd ? sharpeHtml(shd, S.sym) : ''}</div>
       <div id="vv-slot">${volvolHtml(vvd)}</div>
+      <div id="mr-slot">${mrHtml(mrd)}</div>
       <div class="tiles">${tiles}</div>
       <div class="sec">Quant dashboard <small>the numbers behind the signals, in plain words</small></div>
       <div class="tiles qd">${(d.quant_stats || []).map(q => `<div class="tile"><small>${q.k}</small><b>${q.fmt === 'pct' ? (q.v * 100).toFixed(2) + '%' : q.fmt === 'pts' ? fmt(q.v, 1) : q.v.toFixed(2)}</b><span>${q.hint}</span></div>`).join('')}</div>
@@ -255,6 +313,7 @@ const FX = (() => {
       </div>`;
     hydrateIcons(body);
     $('#sg-refresh').onclick = () => signalsTab(true);
+    if (mrd) requestAnimationFrame(() => mrDraw(mrd));   // the data arrived before the page was drawn
     const go = () => { SETTINGS.set('sigAcct', Math.max(1000, +$('#sz-acct').value || 50000)); SETTINGS.set('sigRisk', Math.min(10, Math.max(.1, +$('#sz-risk').value || 1))); signalsTab(true); };
     $('#sz-go').onclick = go; $('#sz-acct').onkeydown = $('#sz-risk').onkeydown = e => { if (e.key === 'Enter') go(); };
     $$('#und-pick button').forEach(b => b.onclick = () => { LS.set('rod.sigUnd', b.dataset.u); signalsTab(false); });

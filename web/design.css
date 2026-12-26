@@ -773,3 +773,9 @@ body.pop-drag *{cursor:grabbing!important}
 @media (max-width:900px){.px-kpis{grid-template-columns:repeat(2,minmax(0,1fr))!important}}
 .px-dot{display:inline-block;width:9px;height:9px;border-radius:3px;margin-right:7px;vertical-align:baseline}
 .px-score th,.px-score td{white-space:nowrap}
+/* mean reversion card (Signals tab) */
+.mr-card{margin:8px 0 14px;padding:12px 14px;border-radius:12px;background:#090c10;border:1px solid #1d232b}
+.mr-h{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 14px;margin-bottom:10px}.mr-h>b{font-size:15px;color:#eaf5ee;letter-spacing:.06em}.mr-h>span{font-size:12px;color:#9fb0bf}
+.mr-ks{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin-bottom:10px}
+.mr-k{padding:8px 10px;border-radius:9px;background:#0d1218;border:1px solid #1a2129}.mr-k small{display:block;font-size:10px;letter-spacing:.1em;text-transform:uppercase;color:#7d8b99}.mr-k b{display:block;font-size:19px;color:#eaf5ee;margin:2px 0}.mr-k em{font-style:normal;font-size:11px;color:#7d8b99}
+.mr-cv{display:block;width:100%;height:320px}

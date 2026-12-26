@@ -221,6 +221,7 @@ const PC = (() => {
       for (let i = i0; i <= i1; i++) { if (d.l[i] < lo) lo = d.l[i]; if (d.h[i] > hi) hi = d.h[i]; }
       for (const x of st.comp) if (!KINDS[x.ind.kind].pane && !x.ind.hidden) for (const l of x.out.lines) for (let i = i0; i <= i1; i++) { const y = l.data[i]; if (y != null) { if (y < lo) lo = y; if (y > hi) hi = y; } }
       if (!isFinite(lo)) { lo = Math.min(...d.l); hi = Math.max(...d.h); }
+      if (st.showLevels && st.levels.length && isFinite(lo)) { const px = d.c[i1]; if (px > 0) for (const lv of st.levels) { const p = lv.price; if (p > 0 && Math.abs(p / px - 1) < .006) { if (p < lo) lo = p; if (p > hi) hi = p; } } }   // keep the gamma walls that are close to price in view
       const rg = (hi - lo) || hi * .002, mt = (O.marginTop ?? 8) / 100, mb = (O.marginBottom ?? 8) / 100 + (volOn ? .12 : 0);
       const span = rg / Math.max(.2, 1 - mt - mb); hi = hi + span * mt; lo = lo - span * mb; v.lo = lo; v.hi = hi;
     }
