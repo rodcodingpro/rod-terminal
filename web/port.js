@@ -53,6 +53,28 @@ async function portTab() {
   if (seq !== pxSeq) return; pxData = d; pxDraw(d);
 }
 
+const pxSec = (n, t, sub) => `<div class="px-sec"><b>${n}</b><span>${t}</span><em>${sub || ''}</em></div>`;
+
+
+const PXC = { 'Tangency (max Sharpe)': '#facc15', 'Your target': '#a3e635', 'Min variance': '#22c55e', 'Equal weight': '#64748b' };
+function pxDiv(d) {
+  const w = d.user.w, vols = d.assets.map(a => a.vol); const wv = w.reduce((t, x, i) => t + Math.abs(x) * vols[i], 0), pv = d.user.vol;
+  const dr = pv > 0 ? wv / pv : 1;
+  return `<b>${dr.toFixed(2)}×</b> (weighted average volatility ${lbp(wv, 1)} ÷ portfolio volatility ${lbp(pv, 1)}). ${dr >= 1.3 ? 'Good: mixing these assets removes a lot of risk.' : dr >= 1.1 ? 'Some benefit from mixing.' : 'Low: the assets move almost together.'}`;
+}
+function pxScore(d) {
+  const keys = Object.keys(PXC), P = d.perf, R = d.roll_stats || {}; const c = v => (v > 0 ? 'up' : v < 0 ? 'down' : '');
+  const best = f => { let b = null; keys.forEach(k => { const v = P[k][f]; if (v != null && (b == null || v > P[b][f])) b = k; }); return b; };
+  const bs = best('sharpe'), bso = best('sortino');
+  return `<table class="lt px-score"><tr><th>Portfolio</th><th>Return /yr (CAGR)</th><th>Risk (σ)</th><th>Sharpe</th><th>Sortino</th><th>Max drawdown</th><th>Total</th><th>Best day</th><th>Worst day</th><th>1-day VaR 95%</th><th>Rolling Sharpe now</th></tr>${keys.map(k => { const p = P[k], r = R[k]; return `<tr><td><i class="px-dot" style="background:${PXC[k]}"></i><b>${k}</b></td><td class="${c(p.cagr)}">${lbp(p.cagr, 1)}</td><td>${lbp(p.ann_vol, 1)}</td><td class="${k === bs ? 'amber' : ''}"><b>${lbn(p.sharpe, 2)}</b>${k === bs ? ' ★' : ''}</td><td class="${k === bso ? 'amber' : ''}">${lbn(p.sortino, 2)}${k === bso ? ' ★' : ''}</td><td class="down">${lbp(p.max_dd, 1)}</td><td class="${c(p.total_return)}">${lbp(p.total_return, 0)}</td><td class="up">${lbp(p.best_day, 1)}</td><td class="down">${lbp(p.worst_day, 1)}</td><td>${lbp(p.var95_1d, 2)}</td><td>${r ? lbn(r.now, 2) : '—'}</td></tr>`; }).join('')}</table>
+    <p class="dim">★ = best in the column. Sortino counts only the losing days as risk. Max drawdown = worst fall from a peak. All numbers use the same weights for the whole period (no rebalancing), annualised with 252 days, r = ${(d.rf * 100).toFixed(2)}%.</p>`;
+}
+function pxRollTable(d) {
+  const R = d.roll_stats || {}, keys = Object.keys(PXC);
+  return `<table class="lt"><tr><th>Portfolio</th><th>Now</th><th>Average</th><th>Low</th><th>High</th><th>Days &gt; 0</th></tr>${keys.map(k => { const r = R[k]; return r ? `<tr><td><i class="px-dot" style="background:${PXC[k]}"></i>${k}</td><td class="${r.now > r.avg ? 'up' : 'down'}"><b>${lbn(r.now, 2)}</b></td><td>${lbn(r.avg, 2)}</td><td class="down">${lbn(r.min, 2)}</td><td class="up">${lbn(r.max, 2)}</td><td>${(r.pct_pos * 100).toFixed(0)}%</td></tr>` : ''; }).join('')}</table>
+    <p class="dim">Rolling Sharpe = the Sharpe ratio of only the last ${d.window} days, moved forward day by day. “Now” above “Average” (green) means the portfolio is doing better than usual right now. If it swings a lot, the Sharpe is not stable.</p>`;
+}
+
 function pxDraw(d) {
   const out = $('#px-out'), n = d.tickers.length, T = d.tangency, U = d.user, C = d.current, MV = d.minvar, EQ = d.equal, rf = d.rf, o = d.utility.optimal;
   if (PX.mode !== 'custom') d.tickers.forEach((t, i) => { PX.w[t] = +(U.w[i] * 100).toFixed(1); });
@@ -60,7 +82,8 @@ function pxDraw(d) {
   const scroll = out.closest('.tab').scrollTop;
   out.innerHTML = `<div class="lb">
     <div class="lb-card c12"><div class="hero">Rational investors who like returns but dislike volatility should only hold the <b>highest Sharpe portfolio</b> (the <b>tangency portfolio</b>) to maximise their utility, and then dial the risk up or down by mixing it with the risk-free asset.</div></div>
-    <div class="lb-kpis">
+    ${pxSec(1, 'Overview', 'best mix of your assets, risk and reward')}
+    <div class="lb-kpis px-kpis">
       ${LB.kpi('Tangency Sharpe', lbn(T.sharpe, 2), `(E[r] − r) / σ with r = ${(rf * 100).toFixed(2)}%`, 'l')}
       ${LB.kpi('Tangency return', lbp(T.ret, 1), 'expected, annual', 'g')}
       ${LB.kpi('Tangency risk σ', lbp(T.vol, 1), 'annual volatility', 'a')}
@@ -71,7 +94,7 @@ function pxDraw(d) {
       ${LB.kpi('Risk-free in T', LB.usd(d.horizon[0].exp), `e^(r·T) = ${Math.exp(rf * d.T).toFixed(4)}`)}
     </div>
     <div class="lb-grid">
-      ${LB.cv('px-fr', 400, 'c8')}
+      ${LB.cv('px-fr', 560, 'c8')}
       <div class="lb-card c4"><h3>Target portfolio</h3>
         <div class="lb-seg" id="px-mode" style="margin-bottom:10px;flex-wrap:wrap">${modes.map(([k, l]) => `<button data-m="${k}" class="${PX.mode === k ? 'on' : ''}">${l}</button>`).join('')}</div>
         <div id="px-ws">${d.tickers.map((t, i) => `<div class="lb-w"><span><b>${t}</b></span><input type="range" min="${PX.short ? -100 : 0}" max="${PX.short ? 200 : 100}" step="0.5" data-t="${t}" value="${PX.w[t] ?? U.w[i] * 100}" ${PX.mode === 'custom' ? '' : 'disabled'}><em>${(PX.mode === 'custom' ? (PX.w[t] ?? 0) : U.w[i] * 100).toFixed(1)}%</em></div>`).join('')}</div>
@@ -83,8 +106,21 @@ function pxDraw(d) {
         <p class="dim">Raw Sharpe = (annual return − r) / annual volatility, full sample, r = ${(rf * 100).toFixed(2)}%. “Risk of return” = volatility; “measure of risk” also shown as downside (Sortino) and drawdown.</p>`, 'c7')}
       ${LB.card('Rebalance trades to reach the target', `<table class="lt"><tr><th>Asset</th><th>Now</th><th>Target</th><th>Drift</th><th>Trade $</th><th>Shares</th><th></th></tr>${d.trades.map(t => `<tr><td><b>${t.symbol}</b></td><td>${lbp(t.current_w, 1)}</td><td>${lbp(t.target_w, 1)}</td><td class="${Math.abs(t.drift) > .05 ? 'amber' : 'dim'}">${(t.drift * 100).toFixed(1)} pp</td><td class="${t.trade_usd > 0 ? 'up' : t.trade_usd < 0 ? 'down' : ''}">${LB.usd(t.trade_usd)}</td><td>${t.shares == null ? '—' : t.shares.toFixed(Math.abs(t.shares) < 10 ? 3 : 1)}</td><td><span class="lb-tag ${t.side === 'SELL' ? 'r' : t.side === 'HOLD' ? 'a' : ''}">${t.side}</span></td></tr>`).join('')}</table>
         <p class="dim">Turnover ${lbp(d.turnover, 1)} of the portfolio (${LB.usd(d.turnover * d.value)}). Prices are the last daily close. This is a calculation, not an order and not advice.</p>`, 'c5')}
-      ${LB.cv('px-al', 280, 'c6')}${LB.cv('px-rs', 280, 'c6')}
-      ${LB.cv('px-eq', 280, 'c6')}${LB.cv('px-rc', 280, 'c3')}${LB.cv('px-co', 280, 'c3')}
+    </div>
+    ${pxSec(2, 'Where the money goes', 'weights, who creates the risk, how assets move together')}
+    <div class="lb-grid">
+      ${LB.cv('px-al', 320, 'c6')}${LB.cv('px-rc', 320, 'c6')}
+      ${LB.cv('px-co', 340, 'c6')}${LB.card('How to read this', `<p><b>Weights vs risk.</b> If an asset has a small weight but a big share of the risk (orange bar taller than the green bar), it drives your portfolio more than you think.</p><p><b>Correlation.</b> Blue = moves the opposite way (good for diversification), green = moves the same way. Low numbers between your biggest positions are what make the Sharpe go up.</p><p><b>Diversification:</b> ${pxDiv(d)}</p>`, 'c6')}
+    </div>
+    ${pxSec(3, 'Performance over time', 'how each choice would have done, same weights all along')}
+    <div class="lb-grid">
+      ${LB.card('Scorecard', pxScore(d), 'c12')}
+      ${LB.cv('px-eq', 320, 'c6')}${LB.cv('px-dd', 320, 'c6')}
+      ${LB.cv('px-rs', 320, 'c6')}${LB.cv('px-rv', 320, 'c6')}
+      ${LB.card('Rolling Sharpe, in numbers (' + d.window + '-day window)', pxRollTable(d), 'c5')}${LB.cv('px-mo', 60 + 30 * Math.max(1, new Set(d.monthly.map(m => m.y)).size), 'c7')}
+    </div>
+    ${pxSec(4, 'Rational investor', 'how much risk to take, and what could happen')}
+    <div class="lb-grid">
       ${LB.card('Utility of a rational investor', `<span class="eq">U = E[r] − (A / 2) · σ²    with A = ${d.A.toFixed(1)}</span>
         <table class="lt"><tr><th>Portfolio</th><th>E[r]</th><th>σ</th><th>Utility U</th></tr>${[...d.utility.table].sort((a, b) => b.utility - a.utility).map((u, i) => `<tr><td>${i === 0 ? '<span class="lb-tag">BEST</span> ' : ''}${u.name}</td><td>${lbp(u.ret, 1)}</td><td>${lbp(u.vol, 1)}</td><td class="${i === 0 ? 'up' : ''}"><b>${(u.utility * 100).toFixed(2)}%</b></td></tr>`).join('')}</table>
         <p>With A = ${d.A.toFixed(1)} the best mix is <b>${(o.y * 100).toFixed(0)}%</b> in the tangency portfolio and <b>${((1 - o.y) * 100).toFixed(0)}%</b> in the risk-free asset (${o.y > 1 ? 'borrowing at r to lever up' : 'lending at r'}): y* = (E[r<sub>T</sub>] − r) / (A σ<sub>T</sub>²). Any investor, whatever A, picks the <b>same risky portfolio</b>: the one with the highest Sharpe.</p>`, 'c6')}
@@ -136,12 +172,19 @@ function pxCharts(d) {
   };
   QT.attachHover(cv, draw); QT.attachTools(cv); draw(null);
   // ---- allocation
-  QT.bars($('#px-al'), { labels: d.tickers, series: [{ name: 'Tangency', data: T.w.map(v => v * 100), color: '#facc15' }, { name: 'Min variance', data: MV.w.map(v => v * 100), color: '#22c55e' }, { name: 'Your target', data: U.w.map(v => v * 100), color: '#a3e635' }, { name: 'Now', data: C.w.map(v => v * 100), color: '#64748b' }] }, { title: 'Weights by portfolio', yfmt: v => v.toFixed(0) + '%', rotate: n > 8 });
-  // ---- rolling sharpe
-  const dts = LB.step(d.dates, 700), idxs = d.dates.map((_, i) => i).filter(i => dts.includes(d.dates[i])), cs = { 'Tangency (max Sharpe)': '#facc15', 'Your target': '#a3e635', 'Min variance': '#22c55e', 'Equal weight': '#64748b' };
-  QT.lines($('#px-rs'), { x: idxs.map(i => d.dates[i]), series: Object.keys(cs).map(k => ({ name: k, data: idxs.map(i => d.rolling_sharpe[k][i]), color: cs[k], width: k === 'Tangency (max Sharpe)' ? 2.2 : 1.4 })) }, { zero: true, title: `Rolling Sharpe ratio (${d.window}-day window, r = ${(rf * 100).toFixed(1)}%)`, yfmt: v => v.toFixed(1), xlen: 7 });
-  QT.lines($('#px-eq'), { x: idxs.map(i => d.dates[i]), series: Object.keys(cs).map(k => ({ name: k, data: idxs.map(i => d.equity[k][i]), color: cs[k], width: k === 'Tangency (max Sharpe)' ? 2.2 : 1.4 })) }, { title: 'Growth of $1 (weights held fixed over the sample)', yfmt: v => v.toFixed(2), xlen: 7 });
-  QT.bars($('#px-rc'), { labels: d.tickers, series: [{ name: 'share of risk', data: d.risk_contrib.map(v => v * 100), color: '#f59e0b' }] }, { title: 'Risk contribution of your target (%)', yfmt: v => v.toFixed(0) + '%' });
+  QT.bars($('#px-al'), { labels: d.tickers, series: [{ name: 'Tangency', data: T.w.map(v => v * 100), color: '#facc15' }, { name: 'Min variance', data: MV.w.map(v => v * 100), color: '#22c55e' }, { name: 'Your target', data: U.w.map(v => v * 100), color: '#a3e635' }, { name: 'Now', data: C.w.map(v => v * 100), color: '#64748b' }] }, { title: 'Weights by portfolio (%)', yfmt: v => v.toFixed(0) + '%' });
+  QT.bars($('#px-rc'), { labels: d.tickers, series: [{ name: 'Weight', data: U.w.map(v => v * 100), color: '#22c55e' }, { name: 'Share of risk', data: d.risk_contrib.map(v => v * 100), color: '#f59e0b' }] }, { title: 'Your target: weight vs share of risk (%)', yfmt: v => v.toFixed(0) + '%' });
   const Z = []; for (let i = 0; i < n; i++) Z.push(d.corr.slice(i * n, (i + 1) * n));
-  QT.heatmap($('#px-co'), { x: d.tickers, y: d.tickers, z: Z }, { title: 'Correlation', range: [-1, 1] });
+  QT.heatmap($('#px-co'), { x: d.tickers, y: d.tickers, z: Z }, { title: 'Correlation', range: [-1, 1], diverge: true, gap: true, cells: v => v.toFixed(2), tip: (i, j, v) => [{ text: d.tickers[j] + ' vs ' + d.tickers[i] }, { text: 'correlation ' + (v == null ? '—' : v.toFixed(2)) }] });
+  // ---- time series (same x for all)
+  const dts = LB.step(d.dates, 700), idxs = d.dates.map((_, i) => i).filter(i => dts.includes(d.dates[i])), keys = Object.keys(PXC), xs = idxs.map(i => d.dates[i]);
+  const ser = src => keys.map(k => ({ name: k, data: idxs.map(i => src[k][i]), color: PXC[k], width: k === 'Your target' ? 2.4 : 1.3 }));
+  QT.lines($('#px-eq'), { x: xs, series: ser(d.equity) }, { title: 'Growth of $1', yfmt: v => v.toFixed(2), xlen: 7 });
+  QT.lines($('#px-dd'), { x: xs, series: ser(d.drawdown) }, { zero: true, title: 'Drawdown: how far below the last peak', yfmt: v => (v * 100).toFixed(0) + '%', xlen: 7 });
+  QT.lines($('#px-rs'), { x: xs, series: ser(d.rolling_sharpe) }, { zero: true, title: `Rolling Sharpe (${d.window}-day window, r = ${(rf * 100).toFixed(1)}%)`, yfmt: v => v.toFixed(1), xlen: 7 });
+  QT.lines($('#px-rv'), { x: xs, series: ser(d.rolling_vol) }, { title: `Rolling volatility (${d.window}-day, annual)`, yfmt: v => (v * 100).toFixed(0) + '%', xlen: 7 });
+  // ---- monthly returns of the target
+  const ys = [...new Set(d.monthly.map(m => m.y))].sort(), M = ys.map(y => Array(12).fill(null)); d.monthly.forEach(m => { M[ys.indexOf(m.y)][m.m - 1] = m.r; });
+  const mx = Math.max(.02, ...d.monthly.map(m => Math.abs(m.r)));
+  QT.heatmap($('#px-mo'), { x: ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'], y: ys.map(String), z: M }, { title: 'Your target: return by month', range: [-mx, mx], diverge: true, gap: true, cells: v => (v * 100).toFixed(1), legendFmt: v => (v * 100).toFixed(0) + '%', tip: (i, j, v) => [{ text: ys[j] + ' · ' + ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][i] }, { text: v == null ? 'no data' : 'return ' + (v * 100).toFixed(1) + '%' }] });
 }

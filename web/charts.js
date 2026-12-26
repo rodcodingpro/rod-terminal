@@ -294,6 +294,13 @@ const QT = (() => {
     return `rgb(${a[1].map((c, k) => Math.round(c + (b[1][k] - c) * u)).join(',')})`;
   }
 
+  // diverging: negative blue -> neutral dark -> positive amber/green (for correlations and returns)
+  function divColor(v, lo, hi) {
+    if (v == null) return '#0b0f14';
+    const t = Math.max(-1, Math.min(1, v >= 0 ? v / (hi || 1) : -v / (-lo || 1))) * (v >= 0 ? 1 : -1);
+    const neg = [59, 130, 246], mid = [20, 26, 33], pos = [163, 230, 53], c = t >= 0 ? pos : neg, a = Math.abs(t);
+    return `rgb(${mid.map((m, k) => Math.round(m + (c[k] - m) * a * .85)).join(',')})`;
+  }
   function heatmap(canvas, d, opt = {}) {
     const draw = (m) => {
       const { ctx, w, h } = setup(canvas);
@@ -302,13 +309,15 @@ const QT = (() => {
       const [lo, hi] = opt.range || extent(d.z);
       if (opt.title) { ctx.fillStyle = '#d7dee8'; ctx.textAlign = 'left'; ctx.font = 'bold 12px "JetBrains Mono", Consolas, monospace'; ctx.fillText(opt.title, 8, 10); ctx.font = FONT; }
       const cw = pw / nx, ch = ph / ny;
-      for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) { ctx.fillStyle = heat(d.z[j][i], lo, hi); ctx.fillRect(L + i * cw, T + j * ch, Math.ceil(cw), Math.ceil(ch)); }
+      const hc = (v) => opt.diverge ? divColor(v, lo, hi) : heat(v, lo, hi);
+      for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) { ctx.fillStyle = hc(d.z[j][i]); ctx.fillRect(L + i * cw, T + j * ch, Math.ceil(cw) - (opt.gap ? 2 : 0), Math.ceil(ch) - (opt.gap ? 2 : 0));
+        if (opt.cells && d.z[j][i] != null && cw > 26) { ctx.fillStyle = '#e8f0f6'; ctx.textAlign = 'center'; ctx.font = '11px "JetBrains Mono",Consolas,monospace'; ctx.fillText(opt.cells(d.z[j][i]), L + (i + .5) * cw, T + (j + .5) * ch); ctx.font = FONT; } }
       ctx.fillStyle = C.axis; ctx.textAlign = 'right';
       d.y.forEach((y, j) => ctx.fillText(String(y), L - 6, T + (j + .5) * ch));
       ctx.textAlign = 'center'; const ev = Math.ceil(nx / 8);
       for (let i = 0; i < nx; i += ev) ctx.fillText(typeof d.x[i] === 'string' ? d.x[i] : (opt.xfmt ? opt.xfmt(d.x[i]) : fmt(d.x[i])), L + (i + .5) * cw, h - B / 2);
       if (opt.mark != null) { const i = d.x.findIndex(v => v >= opt.mark); if (i >= 0) { ctx.strokeStyle = '#fff'; ctx.setLineDash([4, 3]); ctx.beginPath(); ctx.moveTo(L + i * cw, T); ctx.lineTo(L + i * cw, T + ph); ctx.stroke(); ctx.setLineDash([]); } }
-      for (let k = 0; k < 60; k++) { ctx.fillStyle = heat(lo + (hi - lo) * (1 - k / 59), lo, hi); ctx.fillRect(w - R + 14, T + k * ph / 60, 12, Math.ceil(ph / 60)); }
+      for (let k = 0; k < 60; k++) { ctx.fillStyle = hc(lo + (hi - lo) * (1 - k / 59)); ctx.fillRect(w - R + 14, T + k * ph / 60, 12, Math.ceil(ph / 60)); }
       ctx.fillStyle = C.axis; ctx.textAlign = 'left'; const lf = opt.legendFmt || (v => (v * 100).toFixed(0) + '%'); ctx.fillText(lf(hi), w - R + 30, T + 6); ctx.fillText(lf(lo), w - R + 30, T + ph - 6);
       if (m && m.x > L && m.x < L + pw && m.y > T && m.y < T + ph) {
         const i = Math.floor((m.x - L) / cw), j = Math.floor((m.y - T) / ch); const v = d.z[j]?.[i];

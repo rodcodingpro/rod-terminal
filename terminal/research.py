@@ -303,6 +303,21 @@ def portfolio_report(prices: pd.DataFrame, rf: float = 0.05, T: float = 0.5, wei
     roll = {k: _roll(pd.Series(v, index=idx), win, lambda a: sharpe(a, rf)) for k, v in series.items()}
     eq = {k: _c(np.cumprod(1 + v)) for k, v in series.items()}
     perfs = {k: perf(v, rf) for k, v in series.items()}
+    # drawdown (underwater), rolling volatility, rolling annual return, rolling-Sharpe summary, monthly returns
+    dd = {}
+    for k, v in series.items():
+        e = np.cumprod(1 + v)
+        dd[k] = _c(e / np.maximum.accumulate(e) - 1)
+    roll_vol = {k: _roll(pd.Series(v, index=idx), win, lambda a: a.std(ddof=1) * math.sqrt(TD)) for k, v in series.items()}
+    roll_ret = {k: _roll(pd.Series(v, index=idx), win, lambda a: a.mean() * TD) for k, v in series.items()}
+    roll_stats = {}
+    for k, arr in roll.items():
+        z = [x for x in arr if x is not None]
+        roll_stats[k] = ({"now": z[-1], "avg": float(np.mean(z)), "min": float(np.min(z)), "max": float(np.max(z)),
+                          "pct_pos": float(np.mean([x > 0 for x in z]))} if z else None)
+    mr = pd.Series(series["Your target"], index=idx)
+    mm = (1 + mr).groupby([mr.index.year, mr.index.month]).prod() - 1
+    monthly = [{"y": int(a), "m": int(b), "r": float(v)} for (a, b), v in mm.items()]
 
     # Per-asset table
     assets = []
@@ -350,5 +365,6 @@ def portfolio_report(prices: pd.DataFrame, rf: float = 0.05, T: float = 0.5, wei
             "user": {**stats(w_user), "w": _c(w_user)}, "current": {**stats(cur), "w": _c(cur)},
             "frontier": front, "cloud": cloud, "cml": cml, "assets": assets, "corr": _c(np.corrcoef(rets.to_numpy().T).reshape(-1)),
             "dates": _dates(idx), "equity": eq, "rolling_sharpe": roll, "perf": perfs,
+            "drawdown": dd, "rolling_vol": roll_vol, "rolling_ret": roll_ret, "roll_stats": roll_stats, "monthly": monthly,
             "utility": {"A": A, "optimal": cl, "table": utils, "formula": "U = E[r] - (A/2) sigma^2"},
             "horizon": horizon, "trades": trades, "turnover": turnover, "risk_contrib": _c(rc)}
