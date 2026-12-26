@@ -218,7 +218,7 @@ const QT = (() => {
     const n = Math.max(...series.map(s => s.data.length));
     const draw = (m) => {
       const { ctx, w, h } = setup(canvas);
-      const L = 8, R = 66, T = opt.title ? 34 : 22, B = 22, pw = w - L - R, ph = h - T - B;
+      const L = 14, R = 66, T = opt.title ? 40 : 22, B = 22, pw = w - L - R, ph = h - T - B;
       canvas._qtPlot = { L, pw };
       const z = canvas._qtZ || { a: 0, b: 1 }, i0 = z.a * (n - 1), i1 = Math.max(i0 + 1e-6, z.b * (n - 1)), ia = Math.max(0, Math.floor(i0)), ib = Math.min(n - 1, Math.ceil(i1));
       const tr = v => opt.log ? Math.log(v) : v;
@@ -226,13 +226,13 @@ const QT = (() => {
       if (opt.zero) { lo = Math.min(lo, 0); hi = Math.max(hi, 0); }
       const pad = (hi - lo) * .06 || 1; lo -= pad; hi += pad;
       const X = i => L + (i - i0) / (i1 - i0) * pw, Y = v => T + (hi - tr(v)) / (hi - lo) * ph;
-      if (opt.title) { ctx.fillStyle = '#d7dee8'; ctx.textAlign = 'left'; ctx.font = 'bold 12px "JetBrains Mono", Consolas, monospace'; ctx.fillText(opt.title, L + 2, 10); ctx.font = FONT; }
+      if (opt.title) { ctx.fillStyle = '#d7dee8'; ctx.textAlign = 'left'; ctx.font = '600 13px Inter, "Segoe UI", system-ui, sans-serif'; ctx.fillText(opt.title, L + 2, 14); ctx.font = FONT; }
       ctx.strokeStyle = C.grid; ctx.fillStyle = C.axis; ctx.textAlign = 'left';
       const ticks = opt.log ? niceTicks(Math.exp(lo), Math.exp(hi), 6).filter(t => t > 0) : niceTicks(lo, hi, 6);
       for (const t of ticks) { const y = Math.round(Y(t)) + .5; if (y < T || y > T + ph) continue; ctx.beginPath(); ctx.moveTo(L, y); ctx.lineTo(L + pw, y); ctx.stroke(); ctx.fillText(opt.yfmt ? opt.yfmt(t) : fmt(t), L + pw + 6, y); }
       if (opt.zero && !opt.log) { ctx.strokeStyle = '#3b4656'; ctx.beginPath(); ctx.moveTo(L, Y(0)); ctx.lineTo(L + pw, Y(0)); ctx.stroke(); }
       ctx.textAlign = 'center'; ctx.fillStyle = C.axis;
-      if (d.x) { const every = Math.max(1, Math.ceil((ib - ia) / 7)); for (let i = ia; i <= ib; i += every) ctx.fillText(String(d.x[i]).slice(0, opt.xlen || 10), X(i), h - B / 2); }
+      if (d.x) { const lw = ctx.measureText(String(d.x[ia] || '').slice(0, opt.xlen || 10)).width + 22, every = Math.max(1, Math.ceil((ib - ia) / Math.max(2, Math.floor(pw / lw)))); for (let i = ia; i <= ib; i += every) { const tx = String(d.x[i]).slice(0, opt.xlen || 10), tw = ctx.measureText(tx).width / 2; ctx.fillText(tx, Math.max(L + tw, Math.min(L + pw - tw, X(i))), h - B / 2); } }
       ctx.save(); ctx.beginPath(); ctx.rect(L, T - 2, pw, ph + 4); ctx.clip();
       for (const s of series) {
         if (s.band) {   // fill between band[0] and band[1]
@@ -249,8 +249,9 @@ const QT = (() => {
       }
       ctx.restore();
       // legend
-      ctx.textAlign = 'left'; let lx = L + 4, ly = opt.title ? 25 : 9;
+      ctx.textAlign = 'left'; ctx.font = '11.5px Inter, "Segoe UI", system-ui, sans-serif'; let lx = L + 4, ly = opt.title ? 31 : 9;
       for (const s of series.filter(s => s.name)) { const tw = ctx.measureText(s.name).width; if (lx + tw + 24 > L + pw) { lx = L + 4; ly += 13; } ctx.fillStyle = s.color; ctx.fillRect(lx, ly - 1, 10, 3); ctx.fillStyle = C.text; ctx.fillText(s.name, lx + 14, ly); lx += tw + 28; }
+      ctx.font = FONT;
       if (m && m.x > L && m.x < L + pw && m.y > T && m.y < T + ph) {
         const i = Math.max(0, Math.min(n - 1, Math.round(i0 + (m.x - L) / pw * (i1 - i0)))), x = X(i);
         ctx.strokeStyle = C.cross; ctx.setLineDash([3, 3]); ctx.beginPath(); ctx.moveTo(x, T); ctx.lineTo(x, T + ph); ctx.stroke(); ctx.setLineDash([]);
@@ -272,7 +273,7 @@ const QT = (() => {
       const z = canvas._qtZ || { a: 0, b: 1 }, E0 = edges[0], ER = edges[n] - edges[0], lo = E0 + z.a * ER, hi = E0 + z.b * ER;
       const X = v => L + (v - lo) / (hi - lo) * pw;
       ctx.save(); ctx.beginPath(); ctx.rect(L, 0, pw + 2, h); ctx.clip();
-      if (opt.title) { ctx.fillStyle = '#d7dee8'; ctx.textAlign = 'left'; ctx.font = 'bold 12px "JetBrains Mono", Consolas, monospace'; ctx.fillText(opt.title, L + 2, 10); ctx.font = FONT; }
+      if (opt.title) { ctx.fillStyle = '#d7dee8'; ctx.textAlign = 'left'; ctx.font = '600 13px Inter, "Segoe UI", system-ui, sans-serif'; ctx.fillText(opt.title, L + 2, 10); ctx.font = FONT; }
       for (let i = 0; i < n; i++) { const x0 = X(edges[i]), x1 = X(edges[i + 1]), bh = counts[i] / mx * ph; ctx.fillStyle = (edges[i] + edges[i + 1]) / 2 < (opt.split ?? -Infinity) ? 'rgba(239,68,68,.7)' : 'rgba(59,130,246,.75)'; ctx.fillRect(x0 + .5, T + ph - bh, Math.max(1, x1 - x0 - 1), bh); }
       ctx.fillStyle = C.axis; ctx.textAlign = 'center';
       for (const t of niceTicks(lo, hi, 6)) ctx.fillText(opt.xfmt ? opt.xfmt(t) : fmt(t), X(t), h - B / 2);
@@ -307,7 +308,7 @@ const QT = (() => {
       const L = 86, R = 60, T = opt.title ? 30 : 10, B = 26, pw = w - L - R, ph = h - T - B;
       const ny = d.y.length, nx = d.x.length;
       const [lo, hi] = opt.range || extent(d.z);
-      if (opt.title) { ctx.fillStyle = '#d7dee8'; ctx.textAlign = 'left'; ctx.font = 'bold 12px "JetBrains Mono", Consolas, monospace'; ctx.fillText(opt.title, 8, 10); ctx.font = FONT; }
+      if (opt.title) { ctx.fillStyle = '#d7dee8'; ctx.textAlign = 'left'; ctx.font = '600 13px Inter, "Segoe UI", system-ui, sans-serif'; ctx.fillText(opt.title, 8, 10); ctx.font = FONT; }
       const cw = pw / nx, ch = ph / ny;
       const hc = (v) => opt.diverge ? divColor(v, lo, hi) : heat(v, lo, hi);
       for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) { ctx.fillStyle = hc(d.z[j][i]); ctx.fillRect(L + i * cw, T + j * ch, Math.ceil(cw) - (opt.gap ? 2 : 0), Math.ceil(ch) - (opt.gap ? 2 : 0));
@@ -344,7 +345,7 @@ const QT = (() => {
     }
     function frame() {
       const { ctx, w, h } = setup(canvas);
-      if (opt.title) { ctx.fillStyle = '#d7dee8'; ctx.textAlign = 'left'; ctx.font = 'bold 12px "JetBrains Mono", Consolas, monospace'; ctx.fillText(opt.title, 8, 12); ctx.font = FONT; }
+      if (opt.title) { ctx.fillStyle = '#d7dee8'; ctx.textAlign = 'left'; ctx.font = '600 13px Inter, "Segoe UI", system-ui, sans-serif'; ctx.fillText(opt.title, 8, 12); ctx.font = FONT; }
       ctx.fillStyle = C.axis; ctx.textAlign = 'left'; ctx.fillText('drag to rotate · double-click: auto-rotate ' + (st.auto ? 'ON' : 'OFF'), 8, h - 10);
       const quads = [];
       for (let j = 0; j < ny - 1; j++) for (let i = 0; i < nx - 1; i++) {
@@ -389,7 +390,7 @@ const QT = (() => {
       const groups = d.series, n = d.labels.length;
       let [lo, hi] = extent(groups.map(g => g.data)); lo = Math.min(0, lo); hi = Math.max(0, hi); if (opt.max) hi = Math.max(hi, opt.max);
       const Y = v => T + (hi - v) / (hi - lo || 1) * ph, gw = pw / n, bw = gw * .8 / groups.length;
-      if (opt.title) { ctx.fillStyle = '#d7dee8'; ctx.textAlign = 'left'; ctx.font = 'bold 12px "JetBrains Mono", Consolas, monospace'; ctx.fillText(opt.title, L + 2, 10); ctx.font = FONT; }
+      if (opt.title) { ctx.fillStyle = '#d7dee8'; ctx.textAlign = 'left'; ctx.font = '600 13px Inter, "Segoe UI", system-ui, sans-serif'; ctx.fillText(opt.title, L + 2, 10); ctx.font = FONT; }
       ctx.strokeStyle = C.grid; ctx.fillStyle = C.axis; ctx.textAlign = 'left';
       for (const t of niceTicks(lo, hi, 5)) { const y = Y(t); ctx.beginPath(); ctx.moveTo(L, y); ctx.lineTo(L + pw, y); ctx.stroke(); ctx.fillText(opt.yfmt ? opt.yfmt(t) : fmt(t), L + pw + 6, y); }
       ctx.strokeStyle = '#3b4656'; ctx.beginPath(); ctx.moveTo(L, Y(0)); ctx.lineTo(L + pw, Y(0)); ctx.stroke();

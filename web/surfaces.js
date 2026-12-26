@@ -304,7 +304,7 @@ const SFX = (() => {
     else if (c.id.startsWith('cone') && P.cone && P.cone.ok) { const k = c.id === 'cone_iv' ? 'iv' : 'rv', q = P.cone[k]; if (q) { const S0 = P.cone.spot; rows = [['spot', fmt(S0, 2)], ['vol used', pct(q.vol * 100)]]; for (const d of [1, 5, 10, 20]) { const hi = q.q['0.84'][d - 1], lo = q.q['0.16'][d - 1]; rows.push([`${d}d 68% range`, `${fmt(lo, 0)} to ${fmt(hi, 0)} (±${((hi - lo) / 2 / S0 * 100).toFixed(1)}%)`]); } bullets = [`Vol source: ${P.iv_src || ''}. About 68% of outcomes fall inside the 1-sigma range.`]; } }
     else if (spec) bullets = [c.d];
     const gl = grid ? `<div class="sx-sec">THIS SURFACE</div><div class="sx-d">${esc(c.d)}</div>` : '';
-    el2.innerHTML = `<div class="sx-sec">SURFACE SIGNALS</div><div class="sx-sg">${sig.length ? sig.map(s => `<div class="sx-s ${s[2]}"><b>${esc(s[0])}</b><span>${esc(s[1])}</span></div>`).join('') : '<div class="dim small">no data yet</div>'}</div>` +
+    el2.innerHTML = `<div class="sx-sec">SURFACE READINGS</div><div class="sx-sg">${sig.length ? sig.map(s => `<div class="sx-s ${s[2]}"><b>${esc(s[0])}</b><span>${esc(s[1])}</span></div>`).join('') : '<div class="dim small">no data yet</div>'}</div>` +
       gl + (rows.length ? `<table class="sx-t">${rows.map(r => `<tr><td>${esc(r[0])}</td><td>${esc(r[1])}</td></tr>`).join('')}</table>` : '') + (bullets.length && c.id !== undefined && bullets[0] !== c.d ? `<ul class="sx-ul">${bullets.map(b => `<li>${esc(b)}</li>`).join('')}</ul>` : '') +
       `<div class="sx-warn">Model estimates from public data (Yahoo / demo). Not advice.</div>`;
   }

@@ -46,6 +46,35 @@ function mcBuild() {
   attachSearch($('#mcx-sym'), s => { $('#mcx-sym').value = s; MCX.dirty = true; mc(); });
   ['mcx-strat', 'mcx-m', 'mcx-n', 'mcx-y'].forEach(id => $('#' + id).onchange = mc);
 }
+
+// Monte Carlo summary: one range bar (bad / median / good), four chance meters, one small facts strip.
+function mcHero(d, o, fp, lbp, LB) {
+  const lo = Math.min(fp['5'], 0), hi = Math.max(fp['95'], 0), span = (hi - lo) || 1, pos = v => (((v - lo) / span) * 100).toFixed(1);
+  const sign = v => (v > 0 ? '+' : '') + (v * 100).toFixed(1) + '%';
+  const meter = (label, v, sub, col) => `<div class="mc-m"><div class="mc-mt"><span>${label}</span><b style="color:${col}">${(v * 100).toFixed(0)}%</b></div><i><u style="width:${Math.max(1.5, Math.min(100, v * 100))}%;background:${col}"></u></i><small>${sub}</small></div>`;
+  const fact = (k, v) => `<div><span>${k}</span><b>${v}</b></div>`;
+  return `<div class="mc-top">
+    <div class="mc-range">
+      <div class="mc-rh"><h4>Where the money ends up</h4><small>${o.paths.toLocaleString()} simulated paths · ${o.horizon} days · start ${LB.usd(o.capital)}</small></div>
+      <div class="mc-trio">
+        <div class="bad"><span>Bad case · 1 in 20</span><b>${sign(fp['5'])}</b><small>${LB.usd(d.capital_pct['5'])}</small></div>
+        <div class="mid"><span>Typical (median)</span><b>${sign(fp['50'])}</b><small>${LB.usd(d.capital_pct['50'])}</small></div>
+        <div class="good"><span>Good case · 1 in 20</span><b>${sign(fp['95'])}</b><small>${LB.usd(d.capital_pct['95'])}</small></div>
+      </div>
+      <div class="mc-bar"><i style="left:${pos(fp['5'])}%;width:${(pos(fp['95']) - pos(fp['5'])).toFixed(1)}%"></i>${lo < 0 ? `<em style="left:${pos(0)}%"><s>0%</s></em>` : ''}<u class="b" style="left:${pos(fp['5'])}%"></u><u class="m" style="left:${pos(fp['50'])}%"></u><u class="g" style="left:${pos(fp['95'])}%"></u></div>
+    </div>
+    <div class="mc-meters">
+      ${meter('Chance of a loss', d.p_loss, 'ends below the start', '#fbbf24')}
+      ${meter('Chance of hitting target', d.p_target, 'return of ' + (o.target * 100).toFixed(0) + '% or more', '#a3e635')}
+      ${meter('Chance of ruin', d.p_ruin, 'drawdown of ' + (o.ruin * 100).toFixed(0) + '% or more', d.p_ruin > .1 ? '#f87171' : '#fbbf24')}
+      ${meter('Time under water', d.pct_time_underwater, 'days below a past peak', '#94a3b8')}
+    </div>
+  </div>
+  <div class="mc-facts">
+    ${fact('Average outcome', lbp(d.mean_final, 1))}${fact('Worst 5% averages', lbp(d.es5_final, 1))}${fact('Median worst drawdown', lbp(d.mdd_median, 1))}
+    ${fact('Worst drawdown (bad 5%)', lbp(d.mdd_p5, 1))}${fact('Yearly growth (median)', lbp(d.cagr_pct['50'], 1))}${fact('Sharpe (median path)', LB.n(d.sharpe_median, 2))}
+  </div>`;
+}
 async function mc() {
   if (!MCX.built) mcBuild();
   if (!MCX.dirty) $('#mcx-sym').value = S.sym;
@@ -59,20 +88,7 @@ async function mc() {
   const f = d.fan, o = d.options, hs = d.hist_stats, fp = d.final_pct, cap = o.capital, G = d.gbm_1m;
   const x = f['50'].map((_, i) => i), toPct = a => a.map(v => (v - 1) * 100), mname = { block: `block bootstrap (${o.block}-day blocks)`, iid: 'plain bootstrap', normal: 'normal distribution', student: 'Student-t' }[o.method];
   out.innerHTML = `<div class="lb">
-    <div class="lb-kpis">
-      ${LB.kpi('Median outcome', lbp(fp['50'], 1), LB.usd(d.capital_pct['50']), fp['50'] >= 0 ? 'g' : 'r')}
-      ${LB.kpi('Average outcome', lbp(d.mean_final, 1), 'σ ' + lbp(d.std_final, 1))}
-      ${LB.kpi('Bad case (5%)', lbp(fp['5'], 1), LB.usd(d.capital_pct['5']), 'r')}
-      ${LB.kpi('Expected shortfall 5%', lbp(d.es5_final, 1), 'avg of the worst 5%', 'r')}
-      ${LB.kpi('Good case (95%)', lbp(fp['95'], 1), LB.usd(d.capital_pct['95']), 'g')}
-      ${LB.kpi('P(loss)', lbp(d.p_loss, 1), 'end below start', 'a')}
-      ${LB.kpi('P(reach target)', lbp(d.p_target, 1), '≥ ' + (o.target * 100).toFixed(0) + '% return', 'l')}
-      ${LB.kpi('P(ruin)', lbp(d.p_ruin, 1), 'drawdown ≥ ' + (o.ruin * 100).toFixed(0) + '%', d.p_ruin > .1 ? 'r' : 'a')}
-      ${LB.kpi('Median max drawdown', lbp(d.mdd_median, 1), 'worst 5%: ' + lbp(d.mdd_p5, 1), 'r')}
-      ${LB.kpi('CAGR (median)', lbp(d.cagr_pct['50'], 1), '5%: ' + lbp(d.cagr_pct['5'], 1) + ' · 95%: ' + lbp(d.cagr_pct['95'], 1))}
-      ${LB.kpi('Sharpe (median path)', lbn(d.sharpe_median, 2), 'risk-free ignored')}
-      ${LB.kpi('Time under water', lbp(d.pct_time_underwater, 0), 'of days below a prior peak')}
-    </div>
+    ${mcHero(d, o, fp, lbp, LB)}
     <div class="lb-grid">
       ${LB.cv('mcx-fan', 340, 'c8')}${LB.cv('mcx-hist', 340, 'c4')}
       ${LB.cv('mcx-dd', 270, 'c4')}${LB.cv('mcx-cdf', 270, 'c4')}${LB.cv('mcx-capc', 270, 'c4')}

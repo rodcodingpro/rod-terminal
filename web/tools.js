@@ -91,6 +91,7 @@ function rtDraw() {
   RT.raf = requestAnimationFrame(rtDraw);
   if (S.tab !== 'rt') return;
   const big = $('#rt-last');
+  { const lv = document.querySelector('.rt-live'); if (lv) { const dl = RT.delayed && /=F$/.test(RT.sym || ''); const t = dl ? 'DELAYED ~10 MIN' : RT.delayed ? 'POLLED EVERY 2 S' : 'LIVE'; if (lv.dataset.t !== t) { lv.dataset.t = t; lv.innerHTML = '<i></i>' + t; lv.style.color = dl ? '#f59e0b' : ''; } } }   // do not call delayed prices LIVE
   if (RT.last != null) { const up = RT.prevLast == null || RT.last >= RT.prevLast; big.textContent = fmt(RT.last, RT.last < 10 ? 4 : 2); big.className = 'rt-big ' + (up ? 'up' : 'down') + (performance.now() < (RT.flashUntil || 0) ? ' fl-' + RT.flashDir : ''); $('#rt-symlbl').textContent = (RT.sym || '').toUpperCase(); }
   const secs = (performance.now() - RT.t0) / 1000, vw = RT.vwapV ? RT.vwapPV / RT.vwapV : null, lat = RT.lat.length ? RT.lat.reduce((a, b) => a + b) / RT.lat.length : null;
   const imb = RT.buyV + RT.sellV ? (RT.buyV - RT.sellV) / (RT.buyV + RT.sellV) : 0;

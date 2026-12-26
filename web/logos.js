@@ -31,12 +31,44 @@ const LOGOS = (() => {
   };
   const hue = s => { let h = 0; for (const c of s) h = (h * 31 + c.charCodeAt(0)) % 360; return `hsl(${h},55%,42%)`; };
   const mono = s => /=F$/.test(s) ? s.replace('=F', '') : /^\^/.test(s) ? s.slice(1, 4) : /-USD$/.test(s) ? s.replace('-USD', '').slice(0, 4) : /=X$/.test(s) ? s.slice(0, 3) : s.replace(/\..*$/, '').slice(0, 4);
+  // ---- drawn pictures for things that have no company logo: metals, oil, gas, grains, bonds, index futures
+  const svg = (bg, body) => 'data:image/svg+xml;utf8,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${bg[0]}"/><stop offset="1" stop-color="${bg[1]}"/></linearGradient></defs><circle cx="32" cy="32" r="32" fill="url(#g)"/>${body}</svg>`);
+  const bar = (a, b, c) => svg([a, b], `<path d="M13 40 L21 24 H43 L51 40 Z" fill="${c}"/><path d="M21 24 H43 L40 29 H24 Z" fill="#fff" opacity=".55"/><rect x="13" y="40" width="38" height="5" rx="1.5" fill="#000" opacity=".25"/>`);
+  const ART = {
+    gold: bar('#fde047', '#b45309', '#fbbf24'), silver: bar('#e2e8f0', '#64748b', '#cbd5e1'), plat: bar('#e5e7eb', '#475569', '#d1d5db'), pall: bar('#cbd5e1', '#334155', '#b6c2d0'),
+    copper: bar('#fb923c', '#7c2d12', '#ea580c'),
+    oil: svg(['#44403c', '#0c0a09'], '<path d="M32 12 C32 12 18 28 18 38 a14 14 0 0 0 28 0 C46 28 32 12 32 12Z" fill="#f5f5f4"/><path d="M26 38 a6 6 0 0 0 6 6" stroke="#44403c" stroke-width="3" fill="none" stroke-linecap="round"/>'),
+    gas: svg(['#38bdf8', '#075985'], '<path d="M33 11 C36 21 46 26 46 38 a14 14 0 0 1-28 0 C18 31 22 27 25 22 C26 27 29 28 30 28 C30 22 31 16 33 11Z" fill="#fff"/><path d="M32 52 a7 7 0 0 1-7-7 c0-4 4-6 6-10 c1 3 8 6 8 10 a7 7 0 0 1-7 7Z" fill="#38bdf8"/>'),
+    grain: svg(['#facc15', '#a16207'], '<path d="M32 52 V20" stroke="#fff7d6" stroke-width="3" stroke-linecap="round"/><g fill="#fff7d6"><ellipse cx="25" cy="26" rx="4" ry="7" transform="rotate(-30 25 26)"/><ellipse cx="39" cy="26" rx="4" ry="7" transform="rotate(30 39 26)"/><ellipse cx="25" cy="38" rx="4" ry="7" transform="rotate(-30 25 38)"/><ellipse cx="39" cy="38" rx="4" ry="7" transform="rotate(30 39 38)"/><ellipse cx="32" cy="16" rx="3.5" ry="6"/></g>'),
+    bond: svg(['#64748b', '#1e293b'], '<path d="M14 26 L32 14 L50 26 Z" fill="#e2e8f0"/><g fill="#e2e8f0"><rect x="18" y="28" width="5" height="16"/><rect x="29.5" y="28" width="5" height="16"/><rect x="41" y="28" width="5" height="16"/><rect x="14" y="46" width="36" height="5" rx="1"/></g>'),
+    idx: svg(['#334155', '#0f172a'], '<g stroke-linecap="round"><path d="M19 18 V46 M32 14 V40 M45 22 V50" stroke="#94a3b8" stroke-width="2"/><rect x="15" y="24" width="8" height="14" fill="#22c55e"/><rect x="28" y="20" width="8" height="14" fill="#ef4444"/><rect x="41" y="30" width="8" height="14" fill="#22c55e"/></g>'),
+    usd: svg(['#22c55e', '#14532d'], '<text x="32" y="43" font-family="Arial" font-weight="700" font-size="32" fill="#fff" text-anchor="middle">$</text>'),
+    cattle: svg(['#a16207', '#451a03'], '<path d="M14 20 q4 8 10 8 h16 q6 0 10-8 q-2 12-8 14 v6 a8 8 0 0 1-16 0 v-6 q-6-2-8-14Z" fill="#fde68a"/>'),
+    etf: svg(['#0ea5e9', '#1e3a8a'], '<circle cx="32" cy="32" r="15" fill="#e0f2fe"/><path d="M32 32 V17 A15 15 0 0 1 45 39.5 Z" fill="#0ea5e9"/><path d="M32 32 L45 39.5 A15 15 0 0 1 19 39.5 Z" fill="#22c55e"/>'),
+    soft: svg(['#a16207', '#422006'], '<ellipse cx="32" cy="32" rx="12" ry="17" fill="#fde7c3" transform="rotate(25 32 32)"/><path d="M26 18 q10 12 12 28" stroke="#a16207" stroke-width="3" fill="none"/>'),
+  };
+  const FX = { EUR: 'eu', USD: 'us', GBP: 'gb', JPY: 'jp', CHF: 'ch', AUD: 'au', CAD: 'ca', NZD: 'nz', CNY: 'cn', CNH: 'cn', MXN: 'mx', SEK: 'se', NOK: 'no', TRY: 'tr', BRL: 'br', INR: 'in', ZAR: 'za', SGD: 'sg', HKD: 'hk', KRW: 'kr' };
+  const art = sym => {
+    const r = sym.replace(/=F$/, '').replace(/[0-9]+$/, '');
+    if (/^\^(TNX|FVX|TYX)$/.test(sym) || /^(ZN|ZB|ZF|ZT|UB|TN)$/.test(r)) return ART.bond;
+    if (/^(DX-Y\.NYB|DX)$/.test(sym) || sym === 'DX=F') return ART.usd;
+    if (!/=F$/.test(sym)) return '';
+    if (/^(GC|MGC|YG|QO)$/.test(r)) return ART.gold; if (/^(SI|SIL|QI)$/.test(r)) return ART.silver; if (r === 'PL') return ART.plat; if (r === 'PA') return ART.pall; if (/^(HG|MHG)$/.test(r)) return ART.copper;
+    if (/^(CL|MCL|QM|BZ|RB|HO)$/.test(r)) return ART.oil; if (/^(NG|QG|MNG)$/.test(r)) return ART.gas;
+    if (/^(ZC|ZW|ZS|ZM|ZL|ZO|KE|ZR)$/.test(r)) return ART.grain; if (/^(LE|GF|HE)$/.test(r)) return ART.cattle; if (/^(KC|CC|SB|CT|OJ)$/.test(r)) return ART.soft;
+    if (/^(NQ|MNQ|ES|MES|YM|MYM|RTY|M2K|NKD|EMD)$/.test(r)) return ART.idx;
+    return '';
+  };
   const sources = sym => {
-    const m = M[sym] || [], dom = m[1], out = [];
-    if (dom) out.push(`https://www.google.com/s2/favicons?domain=${dom}&sz=64`);
-    if (/-USD$/.test(sym)) out.push(`https://assets.coincap.io/assets/icons/${sym.replace('-USD', '').toLowerCase()}@2x.png`);
-    else if (!/[=^]/.test(sym) && !m[1]) out.push(`https://financialmodelingprep.com/image-stock/${sym.replace(/\..*$/, '')}.png`);
+    const m = M[sym] || [], dom = m[1], out = [], a = art(sym);
+    if (a) out.push(a);
+    if (/=X$/.test(sym)) { const c = FX[sym.slice(0, 3)]; if (c) out.push(`https://flagcdn.com/w80/${c}.png`); }
+    if (/-USD$/.test(sym)) out.push(`https://assets.coincap.io/assets/icons/${sym.replace('-USD', '').toLowerCase()}@2x.png`, `https://cdn.jsdelivr.net/gh/spothq/cryptocurrency-icons@master/128/color/${sym.replace('-USD', '').toLowerCase()}.png`);
     else if (!/[=^]/.test(sym)) out.push(`https://financialmodelingprep.com/image-stock/${sym.replace(/\..*$/, '')}.png`);
+    const ed = dom || (/^XL[A-Z]$/.test(sym) || /^(SPY|DIA|MDY|SLV|KRE|KBE|XBI|XOP|XHB|XRT|XME|GDX)$/.test(sym) ? 'ssga.com' : /^V[A-Z]{2,3}$/.test(sym) ? 'vanguard.com' : /^ARK[A-Z]$/.test(sym) ? 'ark-funds.com' : /^(IVV|EF[A-Z]|EW[A-Z]|IY[A-Z]|IJ[A-Z]|IB[A-Z]|SH[VY])$/.test(sym) ? 'ishares.com' : /^(QQQ[A-Z]?|RSP|SPLG)$/.test(sym) ? 'invesco.com' : '');
+    if (ed) out.push(`https://www.google.com/s2/favicons?domain=${ed}&sz=128`);
+    if (/^\^/.test(sym)) out.push(ART.idx);
+    else if (!/[=]/.test(sym) && /^[A-Z]{3,5}$/.test(sym) && /^(XL[A-Z]|SOX[A-Z]|SMH|SOXX|ARK[A-Z]|VT[A-Z]*|V[A-Z]{2}|I[A-Z]{3}|TQQQ|SQQQ|SPXL|SPXS|UPRO|SDS|SSO|TNA|TZA|USO|UNG|SLV|GDX|GDXJ|HYG|LQD|AGG|BND|EEM|EFA|FXI|KWEB|XBI|IBIT|FBTC|BITO|ETHA|SCHD|JEPI|JEPQ|DIA|IWM|TLT|IEF|SHY)$/.test(sym)) out.push(ART.etf);
     return out;
   };
   const name = sym => (M[sym] || [])[0] || '';

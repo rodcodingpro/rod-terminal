@@ -1,7 +1,7 @@
 /* Futures workspace: workspace switch, SIGNALS tab, GAMMA LEVELS tab, signal strip, chart level overlay.
    Everything here is a model estimate built from public data. It is not advice and it is not a guarantee. */
-const FUT_TABS = new Set(['signals', 'board', 'gamma', 'rt', 'vwap', 'paper']);
-const QUANT_TABS = new Set(['surfx', 'surf', 'qa', 'mc', 'var', 'chain', 'port']);
+const FUT_TABS = new Set(['signals', 'board', 'gamma', 'rt', 'paper']);
+const QUANT_TABS = new Set(['surfx', 'surf', 'qa', 'mc', 'chain', 'port', 'vol']);
 const FLOW_TABS = new Set(['fp', 'hm']);
 const WS = (() => {
   let cur = LS.get('rod.ws', 'futures'), cws = LS.get('rod.cws', []);   // cws = your own workspaces: [{ id, name, tabs: [tab ids] }]
@@ -10,6 +10,7 @@ const WS = (() => {
     cws.forEach(c => { if (!c.tabs || !c.tabs.some(t => t in MAP)) return; const out = []; c.tabs.forEach(t => { if (t in MAP) { if (!out.includes(MAP[t])) out.push(MAP[t]); } else out.push(t); }); if (!out.includes('volr')) out.push('volr'); c.tabs = out; ch = true; });
     if (ch) LS.set('rod.cws', cws);
   }
+  { let ch = false; cws.forEach(c => { if (c.tabs && (c.tabs.includes('vwap') || c.tabs.includes('var'))) { c.tabs = c.tabs.filter(t => t !== 'vwap' && t !== 'var'); ch = true; } }); if (ch) LS.set('rod.cws', cws); }   // the VWAP LAB tab was removed
   if (cur === 'research') cur = 'futures';   // the RESEARCH button was removed; its tabs can be added to your own workspace with +
   const saveC = () => LS.set('rod.cws', cws), custom = () => cws.find(x => x.id === cur);
   const base = t => FUT_TABS.has(t) ? 'futures' : QUANT_TABS.has(t) ? 'quant' : FLOW_TABS.has(t) ? 'flow' : 'research';
@@ -137,59 +138,110 @@ const FX = (() => {
   }
 
 
-  // ------------------------------------------------------------ mean reversion of VIX / VXN (Ornstein-Uhlenbeck, simulated)
+  // ------------------------------------------------------------ VOL tab (QUANT): VIX / VXN mean reversion (Ornstein-Uhlenbeck, simulated) + expected moves
+  const VO = { days: 60, years: 1, loaded: null };
   async function getMR(force) {
-    const c = cache.mr; if (!force && c && Date.now() - c.t < 900000) return c.d;
-    const d = await api('meanrev'); cache.mr = { t: Date.now(), d }; return d;
+    const key = VO.days + '|' + VO.years; cache.mr = cache.mr || {}; const c = cache.mr[key]; if (!force && c && Date.now() - c.t < 900000) return c.d;
+    const d = await api(`meanrev?days=${VO.days}&years=${VO.years}`); cache.mr[key] = { t: Date.now(), d }; return d;
+  }
+  const mrPct = (x, d = 0) => (x * 100).toFixed(d) + '%';
+  const mrOrd = n => n + (n % 100 > 10 && n % 100 < 14 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th');
+  function mrCard(k, x) {
+    if (!x || x.error) return `<div class="mr-card"><b>${k.toUpperCase()}</b> <span class="dim">not available right now</span></div>`;
+    const st = x.stats || {};
+    if (!x.sim) return `<div class="mr-card"><div class="mr-h"><b>${x.name}</b><span>no mean reversion found in the data: the pull back to an average is too weak to measure</span></div></div>`;
+    const ev = x.t < -3.5 ? ['strong', 'up'] : x.t < -2 ? ['moderate', 'amber'] : ['weak', 'down'], below = x.last < x.theta, pct = Math.abs(x.last / x.theta - 1) * 100, P = x.sim.prob, E = x.sim.end;
+    const tile = (a, b, c, cls) => `<div class="mr-k"><small>${a}</small><b class="${cls || ''}">${b}</b><em>${c}</em></div>`;
+    return `<div class="mr-card"><div class="mr-h"><b>${x.name}</b><span>${x.last.toFixed(2)} is <b>${pct.toFixed(0)}% ${below ? 'below' : 'above'}</b> its usual level (${x.theta.toFixed(1)}) &middot; evidence of mean reversion: <b class="${ev[1]}">${ev[0]}</b> (t = ${x.t.toFixed(1)}, fitted on ${Math.round(x.n / 252)} years, ${x.from} to ${x.to})</span></div>
+      <div class="mr-ks">${tile('Mean level', x.theta.toFixed(1), 'where it gets pulled back to')}${tile('Now', x.last.toFixed(1), (x.z >= 0 ? '+' : '') + x.z.toFixed(1) + ' typical swings from the mean', x.z > 1 ? 'down' : x.z < -1 ? 'up' : '')}
+        ${tile('Half-life', x.half_life_days < 400 ? x.half_life_days.toFixed(0) + ' days' : '—', 'time to close half of the gap')}${tile('Speed', x.kappa.toFixed(1) + ' / yr', 'the leash: higher = pulls faster')}
+        ${tile('Typical swing', '&plusmn;' + x.sd_inf.toFixed(1), 'normal distance from the mean')}${tile('Percentile', mrOrd(Math.round(st.pct_rank * 100)), 'of the last ' + Math.round(x.n / 252) + ' years')}
+        ${tile('In ' + x.days + ' days', E.mean.toFixed(1), '90% range ' + E.lo.toFixed(1) + ' to ' + E.hi.toFixed(1))}${tile('Cross the mean', mrPct(P.cross_mean), 'chance it touches ' + x.theta.toFixed(1) + ' in ' + x.days + ' days')}
+        ${tile('Ends higher', mrPct(P.end_above_now), 'chance it is above ' + x.last.toFixed(1) + ' in ' + x.days + ' days')}${tile('Spike', mrPct(P.touch_spike), 'chance it touches ' + P.spike.toFixed(1) + ' (mean + 2 swings)')}
+        ${tile('1-year range', st.lo_1y.toFixed(1) + ' &ndash; ' + st.hi_1y.toFixed(1), '1-year average ' + st.avg_1y.toFixed(1))}${tile('Long-run median', st.median_all.toFixed(1), 'average ' + st.avg_all.toFixed(1))}</div>
+      <canvas class="mr-cv big" data-k="${k}" data-c="main"></canvas>
+      <div class="mr-row"><canvas class="mr-cv" data-k="${k}" data-c="z"></canvas><canvas class="mr-cv" data-k="${k}" data-c="end"></canvas></div></div>`;
   }
   function mrHtml(m) {
     if (!m || !m.ok) return '';
-    const card = (k, x) => {
-      if (!x || x.error) return `<div class="mr-card"><b>${k.toUpperCase()}</b> <span class="dim">not available right now</span></div>`;
-      if (!x.hist) return `<div class="mr-card"><b>${x.name || k.toUpperCase()}</b> <span class="dim">no mean reversion found in the data (the pull back to an average is too weak to measure)</span></div>`;
-      const ev = x.t < -3.5 ? ['strong', 'up'] : x.t < -2 ? ['moderate', 'amber'] : ['weak', 'down'], below = x.last < x.theta, pct = Math.abs(x.last / x.theta - 1) * 100;
-      const tile = (a, b, c) => `<div class="mr-k"><small>${a}</small><b>${b}</b><em>${c}</em></div>`;
-      return `<div class="mr-card"><div class="mr-h"><b>${x.name}</b><span>${below ? 'below' : 'above'} its usual level by ${pct.toFixed(0)}%  ·  evidence of mean reversion: <b class="${ev[1]}">${ev[0]}</b> (t = ${x.t.toFixed(1)})</span></div>
-        <div class="mr-ks">${tile('Mean level', x.theta.toFixed(1), 'where it gets pulled back to')}${tile('Now', x.last.toFixed(1), (x.z >= 0 ? '+' : '') + x.z.toFixed(1) + ' typical swings from the mean')}
-          ${tile('Half-life', x.half_life_days < 400 ? x.half_life_days.toFixed(0) + ' days' : '—', 'time to close half of the gap')}${tile('Speed', x.kappa.toFixed(1) + ' / year', 'the leash: higher = pulls faster')}
-          ${tile('In about 1 month', x.pull_1m.toFixed(1), 'average of the simulated paths')}${tile('Typical swing', '&plusmn;' + x.sd_inf.toFixed(1), 'normal distance from the mean')}</div>
-        <canvas class="mr-cv" data-k="${k}" height="320"></canvas></div>`;
-    };
-    return `<div class="sec">Mean reversion <small>Ornstein-Uhlenbeck: how VIX and VXN are pulled back to their average</small></div>${card('vix', m.vix)}${card('vxn', m.vxn)}
-      <div class="note"><b>How to read the chart.</b> Green = the last year. Dashed line = the <b>mean level</b> the model says it is pulled back to. The thin grey lines are <b>simulated futures</b> of the model (24 of 3,000 shown): each one is a random walk with a leash to the mean. The orange fan shows where 50% (dark) and 90% (light) of the simulations end up over the next ${(m.vix && m.vix.days) || 60} trading days, and the orange line is the median.
-      The model is fitted on ${m.vix && m.vix.n ? Math.round(m.vix.n / 252) + ' years' : 'many years'} of daily closes with one regression: <i>change tomorrow = a + b &times; level today</i>. Mean = &minus;a/b, half-life = ln2 / ln(1/(1+b)). It is a <b>tendency, not a promise</b>: in a crisis (2008, 2020) VIX can stay far above its mean for months. This is a calculation, not advice.</div>`;
+    return `${mrCard('vix', m.vix)}${mrCard('vxn', m.vxn)}
+      <div class="note"><b>How to read it.</b> <b>Top chart:</b> green = the past; the dashed white line = the <b>mean level</b> the model pulls it back to; the blue band = its normal distance (one and two typical swings) around the mean; thin grey lines = <b>simulated futures</b> (40 of 4,000 shown), each a random walk with a leash to the mean; the orange fan = where 50% (dark) and 90% (light) of the simulations end up, orange line = median. Move the mouse over the chart for exact numbers.
+      <b>Bottom left:</b> how far the level is from the mean in typical swings (above +2 = unusually high, below &minus;2 = unusually low). <b>Bottom right:</b> where the ${m.vix && m.vix.days || VO.days} simulated days end: the taller the bar, the more likely the level.
+      <b>The model:</b> one regression on daily closes, <i>change tomorrow = a + b &times; level today</i>. Mean = &minus;a/b, half-life = ln2 / ln(1/(1+b)). It is a <b>tendency, not a promise</b>: in a crisis (2008, 2020) VIX can stay far above its mean for months. The simulation never goes below 8. This is a calculation, not advice.</div>`;
   }
   function mrDraw(m) {
     if (!m || !m.ok) return;
-    document.querySelectorAll('.mr-cv').forEach(cv => {
-      const x = m[cv.dataset.k]; if (!x || !x.hist || !x.sim) return;
-      const { ctx, w, h } = QT.setup(cv), L = 10, R = 62, T = 14, B = 26, pw = w - L - R, ph = h - T - B, H = x.hist.v.length, D = x.days, N = H - 1 + D;
-      const sim = x.sim, all = [...x.hist.v, ...sim.p05, ...sim.p95, x.theta - x.sd_inf, x.theta + x.sd_inf];
-      let lo = Math.min(...all) * .95, hi = Math.max(...all) * 1.04; const X = i => L + i / N * pw, Y = v => T + (hi - v) / (hi - lo) * ph;
-      ctx.font = '11px "JetBrains Mono",Consolas,monospace'; ctx.textBaseline = 'middle';
-      ctx.strokeStyle = 'rgba(255,255,255,.06)'; ctx.fillStyle = '#7d8b99'; ctx.textAlign = 'left';
-      for (const t of QT.niceTicks(lo, hi, 6)) { const y = Math.round(Y(t)) + .5; ctx.beginPath(); ctx.moveTo(L, y); ctx.lineTo(L + pw, y); ctx.stroke(); ctx.fillText(t.toFixed(0), L + pw + 8, y); }
-      // typical-distance band around the mean
-      ctx.fillStyle = 'rgba(59,130,246,.08)'; ctx.fillRect(L, Y(x.theta + x.sd_inf), pw, Y(x.theta - x.sd_inf) - Y(x.theta + x.sd_inf));
-      // simulation fan (90% and 50%) from "now"
-      const fan = (a, b, col) => { ctx.fillStyle = col; ctx.beginPath(); for (let t = 0; t <= D; t++) ctx[t ? 'lineTo' : 'moveTo'](X(H - 1 + t), Y(sim[b][t])); for (let t = D; t >= 0; t--) ctx.lineTo(X(H - 1 + t), Y(sim[a][t])); ctx.closePath(); ctx.fill(); };
-      fan('p05', 'p95', 'rgba(245,158,11,.12)'); fan('p25', 'p75', 'rgba(245,158,11,.22)');
-      ctx.lineWidth = 1; ctx.strokeStyle = 'rgba(148,163,184,.22)';
-      for (const p of sim.paths) { ctx.beginPath(); p.forEach((v, t) => ctx[t ? 'lineTo' : 'moveTo'](X(H - 1 + t), Y(v))); ctx.stroke(); }
-      // history
-      ctx.lineWidth = 1.8; ctx.strokeStyle = '#a3e635'; ctx.beginPath(); x.hist.v.forEach((v, i) => ctx[i ? 'lineTo' : 'moveTo'](X(i), Y(v))); ctx.stroke();
-      ctx.lineWidth = 2.2; ctx.strokeStyle = '#f59e0b'; ctx.beginPath(); sim.p50.forEach((v, t) => ctx[t ? 'lineTo' : 'moveTo'](X(H - 1 + t), Y(v))); ctx.stroke();
-      // mean level
-      ctx.lineWidth = 1.5; ctx.setLineDash([7, 5]); ctx.strokeStyle = '#e8f0f6'; ctx.beginPath(); ctx.moveTo(L, Y(x.theta)); ctx.lineTo(L + pw, Y(x.theta)); ctx.stroke(); ctx.setLineDash([]);
-      ctx.fillStyle = '#e8f0f6'; ctx.textAlign = 'left'; ctx.fillText('mean ' + x.theta.toFixed(1), L + 6, Y(x.theta) - 9);
-      // now
-      ctx.strokeStyle = 'rgba(255,255,255,.25)'; ctx.setLineDash([3, 4]); ctx.beginPath(); ctx.moveTo(X(H - 1), T); ctx.lineTo(X(H - 1), T + ph); ctx.stroke(); ctx.setLineDash([]);
-      ctx.fillStyle = '#a3e635'; ctx.beginPath(); ctx.arc(X(H - 1), Y(x.last), 4, 0, 7); ctx.fill(); ctx.textAlign = 'right'; ctx.fillText(x.name + ' ' + x.last.toFixed(1), X(H - 1) - 8, Y(x.last) - 11);
-      // x labels
-      ctx.fillStyle = '#7d8b99'; ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic';
-      [0, Math.round(H / 2)].forEach(i => ctx.fillText(x.hist.dates[i], Math.min(Math.max(X(i), L + 30), L + pw - 30), h - 8));
-      ctx.fillText('now', X(H - 1), h - 8); ctx.fillText('+' + D + ' days (simulated)', X(H - 1 + D * .5) + 18, h - 8);
+    document.querySelectorAll('#vol-root .mr-cv').forEach(cv => {
+      const x = m[cv.dataset.k]; if (!x || !x.hist || !x.sim) return; const kind = cv.dataset.c;
+      cv.style.height = kind === 'main' ? '520px' : '260px';
+      const col = { grn: '#a3e635', amb: '#f59e0b', txt: '#e8f0f6', dim: '#7d8b99', blue: 'rgba(59,130,246,' };
+      const draw = mo => {
+        const { ctx, w, h } = QT.setup(cv); ctx.clearRect(0, 0, w, h); ctx.font = '11px "JetBrains Mono",Consolas,monospace'; ctx.textBaseline = 'middle';
+        if (kind === 'main') {
+          const L = 10, R = 66, T = 26, B = 28, pw = w - L - R, ph = h - T - B, H = x.hist.v.length, D = x.days, N = H - 1 + D, sim = x.sim, S2 = x.sd_inf;
+          const all = [...x.hist.v, ...sim.p05, ...sim.p95, x.theta - 2 * S2, x.theta + 2 * S2];
+          const lo = Math.min(...all) * .96, hi = Math.max(...all) * 1.03, X = i => L + i / N * pw, Y = v => T + (hi - v) / (hi - lo) * ph;
+          ctx.fillStyle = col.txt; ctx.textAlign = 'left'; ctx.font = 'bold 12px "JetBrains Mono",Consolas,monospace'; ctx.fillText(`${x.name} · history, mean level and ${D}-day simulation`, L, 10); ctx.font = '11px "JetBrains Mono",Consolas,monospace';
+          ctx.strokeStyle = 'rgba(255,255,255,.06)'; ctx.fillStyle = col.dim;
+          for (const t of QT.niceTicks(lo, hi, 9)) { const y = Math.round(Y(t)) + .5; ctx.beginPath(); ctx.moveTo(L, y); ctx.lineTo(L + pw, y); ctx.stroke(); ctx.fillText(t.toFixed(0), L + pw + 8, y); }
+          ctx.fillStyle = col.blue + '.06)'; ctx.fillRect(L, Y(x.theta + 2 * S2), pw, Y(x.theta - 2 * S2) - Y(x.theta + 2 * S2)); ctx.fillStyle = col.blue + '.09)'; ctx.fillRect(L, Y(x.theta + S2), pw, Y(x.theta - S2) - Y(x.theta + S2));
+          ctx.fillStyle = col.dim; ctx.textAlign = 'right'; [[2, '+2 swings'], [1, '+1'], [-1, '-1'], [-2, '-2 swings']].forEach(([k2, t]) => ctx.fillText(t, L + pw - 4, Y(x.theta + k2 * S2) + (k2 > 0 ? 8 : -8)));
+          const fan = (a, b, c) => { ctx.fillStyle = c; ctx.beginPath(); for (let t = 0; t <= D; t++) ctx[t ? 'lineTo' : 'moveTo'](X(H - 1 + t), Y(sim[b][t])); for (let t = D; t >= 0; t--) ctx.lineTo(X(H - 1 + t), Y(sim[a][t])); ctx.closePath(); ctx.fill(); };
+          fan('p05', 'p95', 'rgba(245,158,11,.12)'); fan('p25', 'p75', 'rgba(245,158,11,.22)');
+          ctx.lineWidth = 1; ctx.strokeStyle = 'rgba(148,163,184,.2)'; for (const p of sim.paths) { ctx.beginPath(); p.forEach((v, t) => ctx[t ? 'lineTo' : 'moveTo'](X(H - 1 + t), Y(v))); ctx.stroke(); }
+          ctx.lineWidth = 1.8; ctx.strokeStyle = col.grn; ctx.beginPath(); x.hist.v.forEach((v, i) => ctx[i ? 'lineTo' : 'moveTo'](X(i), Y(v))); ctx.stroke();
+          ctx.lineWidth = 2.2; ctx.strokeStyle = col.amb; ctx.beginPath(); sim.p50.forEach((v, t) => ctx[t ? 'lineTo' : 'moveTo'](X(H - 1 + t), Y(v))); ctx.stroke();
+          ctx.lineWidth = 1.5; ctx.setLineDash([7, 5]); ctx.strokeStyle = col.txt; ctx.beginPath(); ctx.moveTo(L, Y(x.theta)); ctx.lineTo(L + pw, Y(x.theta)); ctx.stroke(); ctx.setLineDash([]);
+          ctx.fillStyle = col.txt; ctx.textAlign = 'left'; ctx.fillText('mean ' + x.theta.toFixed(1), L + 6, Y(x.theta) - 9);
+          ctx.strokeStyle = 'rgba(255,255,255,.28)'; ctx.setLineDash([3, 4]); ctx.beginPath(); ctx.moveTo(X(H - 1), T); ctx.lineTo(X(H - 1), T + ph); ctx.stroke(); ctx.setLineDash([]);
+          ctx.fillStyle = col.grn; ctx.beginPath(); ctx.arc(X(H - 1), Y(x.last), 4, 0, 7); ctx.fill(); ctx.textAlign = 'right'; ctx.fillText(x.name + ' ' + x.last.toFixed(1), X(H - 1) - 8, Y(x.last) - 11);
+          ctx.textAlign = 'left'; ctx.fillStyle = col.amb; [['p95', '95%'], ['p50', 'median'], ['p05', '5%']].forEach(([k2, t]) => ctx.fillText(sim[k2][D].toFixed(1), L + pw + 8, Y(sim[k2][D]) + (k2 === 'p50' ? 0 : k2 === 'p95' ? -9 : 9)));
+          ctx.fillStyle = col.dim; ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic';
+          for (let j = 0; j <= 4; j++) { const i = Math.round((H - 1) * j / 4); ctx.fillText(x.hist.dates[i], Math.min(Math.max(X(i), L + 36), L + pw - 36), h - 8); }
+          ctx.fillText('+' + D + ' days (simulated)', X(H - 1 + D * .5) + 20, h - 8); ctx.textBaseline = 'middle';
+          if (mo && mo.x > L && mo.x < L + pw && mo.y > T && mo.y < T + ph) {
+            const i = Math.round((mo.x - L) / pw * N), cx = X(i); ctx.strokeStyle = 'rgba(255,255,255,.35)'; ctx.beginPath(); ctx.moveTo(cx, T); ctx.lineTo(cx, T + ph); ctx.stroke();
+            const lines = i < H ? [{ text: x.hist.dates[i] }, { text: `${x.name} ${x.hist.v[i].toFixed(2)}` }, { text: `z ${x.hist.z[i] >= 0 ? '+' : ''}${x.hist.z[i].toFixed(2)} (vs mean ${x.theta.toFixed(1)})` }]
+              : [{ text: `day +${i - (H - 1)} (simulated)` }, { text: `median ${sim.p50[i - H + 1].toFixed(1)}` }, { text: `50% range ${sim.p25[i - H + 1].toFixed(1)} to ${sim.p75[i - H + 1].toFixed(1)}` }, { text: `90% range ${sim.p05[i - H + 1].toFixed(1)} to ${sim.p95[i - H + 1].toFixed(1)}` }];
+            QT.tooltip(ctx, cx, mo.y, lines, w, h);
+          }
+        } else if (kind === 'z') {
+          const L = 10, R = 66, T = 26, B = 24, pw = w - L - R, ph = h - T - B, z = x.hist.z, H = z.length, lim = Math.max(3, ...z.map(Math.abs)) * 1.05, X = i => L + i / (H - 1) * pw, Y = v => T + (lim - v) / (2 * lim) * ph;
+          ctx.fillStyle = col.txt; ctx.textAlign = 'left'; ctx.font = 'bold 12px "JetBrains Mono",Consolas,monospace'; ctx.fillText(`${x.name} · distance from the mean (typical swings)`, L, 10); ctx.font = '11px "JetBrains Mono",Consolas,monospace';
+          ctx.fillStyle = 'rgba(239,68,68,.08)'; ctx.fillRect(L, Y(lim), pw, Y(2) - Y(lim)); ctx.fillStyle = 'rgba(34,197,94,.08)'; ctx.fillRect(L, Y(-2), pw, Y(-lim) - Y(-2));
+          ctx.strokeStyle = 'rgba(255,255,255,.07)'; ctx.fillStyle = col.dim; ctx.textAlign = 'left';
+          [-2, -1, 0, 1, 2].forEach(t => { const y = Math.round(Y(t)) + .5; ctx.beginPath(); ctx.moveTo(L, y); ctx.lineTo(L + pw, y); ctx.stroke(); ctx.fillText((t > 0 ? '+' : '') + t, L + pw + 8, y); });
+          ctx.fillStyle = 'rgba(239,68,68,.7)'; ctx.fillText('unusually high', L + 6, Y(2) - 9); ctx.fillStyle = 'rgba(34,197,94,.8)'; ctx.fillText('unusually low', L + 6, Y(-2) + 9);
+          ctx.lineWidth = 1.6; ctx.strokeStyle = col.grn; ctx.beginPath(); z.forEach((v, i) => ctx[i ? 'lineTo' : 'moveTo'](X(i), Y(v))); ctx.stroke();
+          ctx.fillStyle = col.grn; ctx.beginPath(); ctx.arc(X(H - 1), Y(z[H - 1]), 4, 0, 7); ctx.fill(); ctx.textAlign = 'right'; ctx.fillText((x.z >= 0 ? '+' : '') + x.z.toFixed(2), X(H - 1) - 8, Y(z[H - 1]) - 10);
+          if (mo && mo.x > L && mo.x < L + pw && mo.y > T && mo.y < T + ph) { const i = Math.max(0, Math.min(H - 1, Math.round((mo.x - L) / pw * (H - 1)))); ctx.strokeStyle = 'rgba(255,255,255,.35)'; ctx.beginPath(); ctx.moveTo(X(i), T); ctx.lineTo(X(i), T + ph); ctx.stroke(); QT.tooltip(ctx, X(i), mo.y, [{ text: x.hist.dates[i] }, { text: `${x.name} ${x.hist.v[i].toFixed(2)}` }, { text: `${z[i] >= 0 ? '+' : ''}${z[i].toFixed(2)} swings from the mean` }], w, h); }
+        } else {
+          const L = 10, R = 20, T = 26, B = 30, pw = w - L - R, ph = h - T - B, hs = x.sim.end.hist, nb = hs.counts.length, mx = Math.max(...hs.counts), lo = hs.edges[0], hi = hs.edges[nb];
+          const X = v => L + (v - lo) / (hi - lo) * pw, bw = pw / nb;
+          ctx.fillStyle = col.txt; ctx.textAlign = 'left'; ctx.font = 'bold 12px "JetBrains Mono",Consolas,monospace'; ctx.fillText(`${x.name} · where the ${x.days} simulated days end`, L, 10); ctx.font = '11px "JetBrains Mono",Consolas,monospace';
+          hs.counts.forEach((c, i) => { const bh = c / mx * ph, mid = (hs.edges[i] + hs.edges[i + 1]) / 2; ctx.fillStyle = mid < x.theta ? 'rgba(34,197,94,.6)' : 'rgba(245,158,11,.6)'; ctx.fillRect(L + i * bw + 1, T + ph - bh, bw - 2, bh); });
+          const vline = (v, c, t, dy) => { if (v < lo || v > hi) return; ctx.strokeStyle = c; ctx.lineWidth = 1.6; ctx.setLineDash([5, 4]); ctx.beginPath(); ctx.moveTo(X(v), T); ctx.lineTo(X(v), T + ph); ctx.stroke(); ctx.setLineDash([]); ctx.fillStyle = c; ctx.textAlign = 'center'; ctx.fillText(t, X(v), T + 8 + dy); };
+          vline(x.theta, col.txt, 'mean ' + x.theta.toFixed(1), 0); vline(x.last, col.grn, 'now ' + x.last.toFixed(1), 14);
+          ctx.fillStyle = col.dim; ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic'; for (const t of QT.niceTicks(lo, hi, 7)) if (t >= lo && t <= hi) ctx.fillText(t.toFixed(0), X(t), h - 12); ctx.textBaseline = 'middle';
+          if (mo && mo.x > L && mo.x < L + pw && mo.y > T && mo.y < T + ph) { const i = Math.max(0, Math.min(nb - 1, Math.floor((mo.x - L) / bw))); QT.tooltip(ctx, mo.x, mo.y, [{ text: `${hs.edges[i].toFixed(1)} to ${hs.edges[i + 1].toFixed(1)}` }, { text: `${(hs.counts[i] / hs.counts.reduce((a, b) => a + b, 0) * 100).toFixed(1)}% of simulations` }], w, h); }
+        }
+      };
+      QT.attachHover(cv, draw); draw(null);
     });
+  }
+  async function volTab(force) {
+    const root = $('#vol-root'); if (!root) return;
+    if (!root.dataset.built) {
+      root.dataset.built = '1';
+      root.innerHTML = `<div class="lb-bar" id="vo-bar">${LB.f('Simulate ahead', LB.sel('vo-days', [[30, '30 days'], [60, '60 days'], [90, '90 days'], [120, '120 days'], [250, '1 year']], VO.days))}${LB.f('History on the chart', LB.sel('vo-years', [[1, '1 year'], [2, '2 years'], [3, '3 years'], [5, '5 years'], [10, '10 years']], VO.years))}<button class="lb-go" id="vo-run">REFRESH</button><span class="dim" id="vo-note" style="margin-left:10px"></span></div>
+        <div id="vo-top"></div><div class="sec">Mean reversion <small>Ornstein-Uhlenbeck: how VIX and VXN are pulled back to their average, with simulated futures</small></div><div id="vo-mr"><div class="lb-msg">Reading 10 years of VIX and VXN...</div></div>`;
+      $('#vo-days').onchange = e => { VO.days = +e.target.value; volTab(); }; $('#vo-years').onchange = e => { VO.years = +e.target.value; volTab(); }; $('#vo-run').onclick = () => volTab(true);
+      let rz; addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(() => { if (S.tab === 'vol' && VO.loaded) mrDraw(VO.loaded); }, 120); });
+    }
+    const top = () => { const e = $('#vo-top'); if (e) e.innerHTML = ivMoveHtml() + volvolHtml(cache.vv && cache.vv.d); }; top();
+    getVV(force).then(() => top()).catch(() => { });
+    try { const m = await getMR(force); VO.loaded = m; const e = $('#vo-mr'); if (e) { e.innerHTML = mrHtml(m); requestAnimationFrame(() => mrDraw(m)); } $('#vo-note').textContent = m.vix && m.vix.to ? 'data to ' + m.vix.to : ''; }
+    catch (e) { const el = $('#vo-mr'); if (el) el.innerHTML = '<div class="lb-msg">Could not load VIX / VXN history right now (' + e.message + ').</div>'; }
   }
 
   // ------------------------------------------------------------ expected move from VIX / VXN (index level / sqrt(252))
@@ -238,7 +290,7 @@ const FX = (() => {
     const rows = r.factors.map(x => `<tr><td class="l"><b>${x.name}</b></td><td>${x.val}<small>${x.extra || ''}</small></td>
       <td><div class="vbar"><i class="${vcol(x.vote)}" style="${x.vote == null ? 'display:none' : x.vote >= 0 ? `left:50%;width:${Math.abs(x.vote) * 50}%` : `right:50%;width:${Math.abs(x.vote) * 50}%`}"></i></div></td>
       <td class="${vcol(x.vote)}">${x.vote == null ? 'RISK' : x.vote > .05 ? 'UP' : x.vote < -.05 ? 'DOWN' : 'FLAT'}</td><td class="l dim">${x.text}</td></tr>`).join('');
-    return `<div class="rd-wrap"><div class="tile big ${cls}"><small>${u} OPTIONS SIGNAL</small><b>${st}</b><span>score ${sgn(r.score)} &middot; confidence ${r.confidence}</span></div>
+    return `<div class="rd-wrap"><div class="tile big ${cls}"><small>${u} OPTIONS READ</small><b>${st}</b><span>score ${sgn(r.score)} &middot; confidence ${r.confidence}</span></div>
       <div class="rd-txt"><b>${r.headline}</b><div class="dim">${r.sizing} Levels on ${u}: ${L.call_wall ? 'call wall ' + fmt(L.call_wall) : ''}${L.put_wall ? ' &middot; put wall ' + fmt(L.put_wall) : ''}${L.flip ? ' &middot; gamma flip ' + fmt(L.flip) : ''}.</div></div></div>
       <table class="tbl rdt"><tr><th class="l">Surface</th><th>Now</th><th>Vote</th><th></th><th class="l">What it says</th></tr>${rows}</table>
       <div class="note">Made from the ${u} option chain (${r.n_exp} nearest expiries): IV, gamma, delta, volume, vanna and volga surfaces. Volga does not vote, it only tells you how careful to be. Dealer-based parts (gamma, vanna) are estimates. This is a filter, not a promise: use a stop.</div>`;
@@ -252,15 +304,14 @@ const FX = (() => {
   }
 
   // ------------------------------------------------------------ SIGNALS tab
+  const insOpen = new Set(LS.get('rod.insOpen', []));   // which Insights sections you left open
   async function signalsTab(force) {
     const body = $('#sg-body'); body.innerHTML = '<div class="note">Reading the option surfaces and 10 years of data...</div>';
     $('#tab-note').textContent = '';
     const und = undSym(); let d, rd = null;
-    let rgd = null, vvd = null;
-    let shd = null, mrd = null; const shSym = S.sym;
+    let rgd = null;
+    let shd = null; const shSym = S.sym;
     getSharpe(shSym, force).then(x => { shd = x; const e = $('#sh-slot'); if (e && shSym === S.sym) e.innerHTML = sharpeHtml(x, shSym); }).catch(() => { });
-    getMR(force).then(x => { mrd = x; const e = $('#mr-slot'); if (e) { e.innerHTML = mrHtml(x); requestAnimationFrame(() => mrDraw(x)); } }).catch(() => { });
-    getVV(force).then(x => { vvd = x; const e = $('#vv-slot'); if (e) e.innerHTML = volvolHtml(x); }).catch(() => { });
     try { [d, rd, rgd] = await Promise.all([getSignals(S.sym, force), getRead(und, force).catch(e => ({ ok: false, error: e.message })), (GAMMA_SYMS.has(S.sym) ? getRange(S.sym, force).catch(e => ({ ok: false, error: e.message })) : null)]); } catch (e) { body.innerHTML = `<div class="note">Signals error: ${e.message}</div>`; return; }
     d.read = rd;
     const c = d.composite, rg = d.regime, ma = d.ma, sz = d.sizing, m = c.metrics, bh = c.bh_metrics;
@@ -288,36 +339,28 @@ const FX = (() => {
 
     const sizeTxt = sz.contracts > 0 ? `<b>${sz.contracts}</b> contract${sz.contracts > 1 ? 's' : ''}` : sz.micro_contracts > 0 ? `<b>${sz.micro_contracts}</b> micro contract${sz.micro_contracts > 1 ? 's' : ''}` : `<b class="down">0</b> (account too small: one micro contract would risk $${fmt(sz.one_micro_risk, 0)}, more than your $${fmt(sz.risk_usd, 0)} limit)`;
 
-    body.innerHTML = `
-      <div class="sg-head"><div class="sg-verdict ${actCls(rd && rd.ok ? rd.stance : 'WAIT')}">${headline(d)}</div><span class="und-pick" id="und-pick"><small>SIGNAL FROM</small><button data-u="QQQ" class="${und === 'QQQ' ? 'on' : ''}">QQQ</button><button data-u="SPY" class="${und === 'SPY' ? 'on' : ''}">SPY</button></span><span class="dim small">${d.symbol} &middot; daily bars to ${d.as_of} &middot; ${d.bars} days of history</span>
-        <button class="mini" id="sg-refresh"><span data-ic="refresh" data-sz="12"></span> refresh</button></div>
-      ${readHtml(rd, und)}
-      ${rangeHtml(rgd, S.sym)}
-      ${ivMoveHtml()}
-      <div id="sh-slot">${shd ? sharpeHtml(shd, S.sym) : ''}</div>
-      <div id="vv-slot">${volvolHtml(vvd)}</div>
-      <div id="mr-slot">${mrHtml(mrd)}</div>
-      <div class="tiles">${tiles}</div>
-      <div class="sec">Quant dashboard <small>the numbers behind the signals, in plain words</small></div>
-      <div class="tiles qd">${(d.quant_stats || []).map(q => `<div class="tile"><small>${q.k}</small><b>${q.fmt === 'pct' ? (q.v * 100).toFixed(2) + '%' : q.fmt === 'pts' ? fmt(q.v, 1) : q.v.toFixed(2)}</b><span>${q.hint}</span></div>`).join('')}</div>
-      <div class="sg-cols">
-        <div class="sg-col">
-          <div class="sec">1. Volatility + moving average rules <small>${regimeText(rg)}</small></div>
-          <table class="tbl rules"><tr><th class="l">Rule</th><th>Action</th><th>Now</th><th>Days</th><th>Avg</th><th>Win</th><th>t</th><th>t 2y</th><th class="l">Verdict</th></tr>${rules}</table>
+    const rules_html = `          <table class="tbl rules"><tr><th class="l">Rule</th><th>Action</th><th>Now</th><th>Days</th><th>Avg</th><th>Win</th><th>t</th><th>t 2y</th><th class="l">Verdict</th></tr>${rules}</table>
           <div class="note">How to read it: every rule was tested on the full history. A signal is taken at the close and the next day's return is measured. <b>|t| of 2 or more</b> means the edge is unlikely to be luck. Most simple rules show no edge on their own, so the table tells you honestly when that is the case.</div>
-          <div class="sec">2. Position size <small>risk per trade, 1.5 x ATR stop</small></div>
-          <div class="sizer"><label>Account $ <input id="sz-acct" value="${sz.account}" size="8"></label><label>Risk % <input id="sz-risk" value="${sz.risk_pct}" size="3"></label><button class="mini" id="sz-go">calculate</button>
+          `, sizer_html = `          <div class="sizer"><label>Account $ <input id="sz-acct" value="${sz.account}" size="8"></label><label>Risk % <input id="sz-risk" value="${sz.risk_pct}" size="3"></label><button class="mini" id="sz-go">calculate</button>
             <div class="sz-out"><span>ATR(14)</span><b>${fmt(sz.atr)}</b><span>Stop distance</span><b>${fmt(sz.stop_pts)} pts</b><span>Risk per contract</span><b>$${fmt(sz.per_contract_risk, 0)}</b><span>Max loss allowed</span><b>$${fmt(sz.risk_usd, 0)}</b></div>
-            <div class="sz-res">Size: ${sizeTxt}</div></div>
-        </div>
+            <div class="sz-res">Size: ${sizeTxt}</div></div>`, qd_html = `      <div class="tiles qd">${(d.quant_stats || []).map(q => `<div class="tile"><small>${q.k}</small><b>${q.fmt === 'pct' ? (q.v * 100).toFixed(2) + '%' : q.fmt === 'pts' ? fmt(q.v, 1) : q.v.toFixed(2)}</b><span>${q.hint}</span></div>`).join('')}</div>`;
+    const open = k => (insOpen.has(k) ? ' open' : ''), det = (k, title, sub, inner) => `<details class="sg-d" data-k="${k}"${open(k)}><summary><b>${title}</b><small>${sub}</small></summary><div class="sg-di">${inner}</div></details>`;
+    const rdTile = rd && rd.ok ? `<div class="tile big ${actCls(rd.stance)}"><small>${und} OPTIONS READ</small><b>${rd.stance}</b><span>score ${sgn(rd.score)} &middot; confidence ${rd.confidence}</span></div>` : `<div class="tile"><small>${und} OPTIONS READ</small><b>—</b><span>not available right now</span></div>`;
+    const rgTile = rgd && rgd.ok ? `<div class="tile"><small>RANGE ${rgWhen(rgd).toUpperCase()}</small><b>~${fmt(rgd.pred, 0)} pts</b><span>${rgd.pred_pct != null ? (rgd.pred_pct * 100).toFixed(1) + '% of price' : ''}</span></div>` : '';
+    body.innerHTML = `
+      <div class="sg-head"><span class="dim small">${d.symbol} &middot; daily bars to ${d.as_of} &middot; ${d.bars} days of history</span>
+        <button class="mini" id="sg-refresh"><span data-ic="refresh" data-sz="12"></span> refresh</button></div>
+      <div class="sg-more">
+      ${det('shp', 'Sharpe ratio', 'return per unit of risk for ' + S.sym, '<div id="sh-slot">' + (shd ? sharpeHtml(shd, S.sym) : '') + '</div>')}
+      ${det('siz', 'Position size', 'risk per trade, 1.5 x ATR stop', sizer_html)}
+      ${det('qd', 'Quant dashboard', 'the numbers behind the insights, in plain words', qd_html)}
       </div>`;
     hydrateIcons(body);
+    $$('#sg-body details.sg-d').forEach(el => el.addEventListener('toggle', () => { el.open ? insOpen.add(el.dataset.k) : insOpen.delete(el.dataset.k); LS.set('rod.insOpen', [...insOpen]); }));
     $('#sg-refresh').onclick = () => signalsTab(true);
-    if (mrd) requestAnimationFrame(() => mrDraw(mrd));   // the data arrived before the page was drawn
     const go = () => { SETTINGS.set('sigAcct', Math.max(1000, +$('#sz-acct').value || 50000)); SETTINGS.set('sigRisk', Math.min(10, Math.max(.1, +$('#sz-risk').value || 1))); signalsTab(true); };
     $('#sz-go').onclick = go; $('#sz-acct').onkeydown = $('#sz-risk').onkeydown = e => { if (e.key === 'Enter') go(); };
-    $$('#und-pick button').forEach(b => b.onclick = () => { LS.set('rod.sigUnd', b.dataset.u); signalsTab(false); });
-    $('#tab-note').textContent = `${und} · ${rd && rd.ok ? rd.stance : 'no data'}`;
+    $('#tab-note').textContent = '';
   }
 
   // ------------------------------------------------------------ GAMMA tab
@@ -334,40 +377,59 @@ const FX = (() => {
     const r = d.ratio || 1, xs = d.curve.spot.map(v => v * r), ys = d.curve.net; if (price <= xs[0]) return ys[0]; if (price >= xs.at(-1)) return ys.at(-1);
     let i = 1; while (xs[i] < price) i++; const f = (price - xs[i - 1]) / (xs[i] - xs[i - 1]); return ys[i - 1] + (ys[i] - ys[i - 1]) * f;
   }
-  function drawGex() {
+  function drawGex(mo) {
     const cv = $('#c-gex'); if (!cv || !GEX) return; const { d, win } = GEX, dpr = Math.min(2, window.devicePixelRatio || 1), w = cv.clientWidth, h = cv.clientHeight; if (!w || !h) return;
     if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); }
     const g = cv.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, w, h); g.fillStyle = '#05080c'; g.fillRect(0, 0, w, h);
     const r = d.ratio || 1, spot = d.futures_spot || d.spot, mono = getComputedStyle(document.body).getPropertyValue('--mono') || 'monospace', ui = getComputedStyle(document.body).getPropertyValue('--ui') || 'sans-serif';
-    const top = 34, bot = 22, axisW = 66, rightW = 150, pw = w - axisW - rightW, ph = h - top - bot, pmin = spot * (1 - win / 100), pmax = spot * (1 + win / 100), yP = p => top + (pmax - p) / (pmax - pmin) * ph;
-    const rows = d.strikes.map((k, i) => ({ p: k * r, c: d.call_gex[i], u: d.put_gex[i], n: d.net[i] })).filter(x => x.p >= pmin && x.p <= pmax).sort((a, b) => b.p - a.p);
+    // VERTICAL layout: strikes run left to right, call gamma stands up (green), put gamma hangs down (red)
+    const top = 98, bot = 52, axisW = 74, rightW = 14, pw = w - axisW - rightW, ph = h - top - bot, pmin = spot * (1 - win / 100), pmax = spot * (1 + win / 100), xP = p => axisW + (p - pmin) / (pmax - pmin) * pw;
+    const rows = d.strikes.map((k, i) => ({ p: k * r, c: d.call_gex[i], u: d.put_gex[i], n: d.net[i] })).filter(x => x.p >= pmin && x.p <= pmax).sort((a, b) => a.p - b.p);
     g.textBaseline = 'middle'; g.font = `700 12px ${ui}`; g.fillStyle = '#e6edf5'; g.textAlign = 'left'; g.fillText(`${d.symbol} GAMMA EXPOSURE BY STRIKE`, 10, 14); g.font = `10px ${ui}`; g.fillStyle = '#7d8896'; g.fillText(`$ per 1% move, dealer view (estimated) · window +-${win}% · ${d.expiries_used.length} expiries`, 10, 28);
     if (!rows.length) { g.fillStyle = '#7d8896'; g.font = `13px ${ui}`; g.fillText('No strikes in this window. Widen the window.', axisW + 20, h / 2); return; }
-    const mx = Math.max(...rows.map(x => Math.max(Math.abs(x.c), Math.abs(x.u)))), cx = axisW + pw / 2, sc = (pw / 2 - 30) / mx, gaps = rows.slice(1).map((x, i) => rows[i].p - x.p).sort((a, b) => a - b), gap = gaps.length ? gaps[Math.floor(gaps.length / 2)] : (pmax - pmin) / 10, th = Math.max(3, Math.min(28, gap / (pmax - pmin) * ph * .74));
-    // zones
+    const mx = Math.max(...rows.map(x => Math.max(Math.abs(x.c), Math.abs(x.u), Math.abs(x.n)))), y0 = top + ph / 2, sc = (ph / 2 - 8) / mx, yG = v => y0 - v * sc;
+    const gaps = rows.slice(1).map((x, i) => x.p - rows[i].p).sort((a, b) => a - b), gap = gaps.length ? gaps[Math.floor(gaps.length / 2)] : (pmax - pmin) / 10, bw = Math.max(2, Math.min(36, gap / (pmax - pmin) * pw * .72));
     const wc = d.call_wall_fut, wp = d.put_wall_fut, fl = d.flip_fut;
-    if (wc && wp) { g.fillStyle = 'rgba(255,255,255,.035)'; g.fillRect(axisW, yP(Math.min(wc, pmax)), pw, yP(Math.max(wp, pmin)) - yP(Math.min(wc, pmax))); }
-    if (fl != null && fl > pmin && fl < pmax) { g.fillStyle = 'rgba(34,197,94,.045)'; g.fillRect(axisW, top, pw, yP(fl) - top); g.fillStyle = 'rgba(239,68,68,.045)'; g.fillRect(axisW, yP(fl), pw, top + ph - yP(fl)); }
-    // grid + price axis
-    g.strokeStyle = 'rgba(255,255,255,.06)'; g.fillStyle = '#7d8896'; g.font = `10px ${mono}`; g.textAlign = 'right'; const step = [5, 10, 25, 50, 100, 250, 500, 1000].find(s => (pmax - pmin) / s <= 14) || 1000;
-    for (let p = Math.ceil(pmin / step) * step; p <= pmax; p += step) { const y = yP(p); g.beginPath(); g.moveTo(axisW, y); g.lineTo(axisW + pw, y); g.stroke(); g.fillText(p.toLocaleString(undefined, { maximumFractionDigits: 0 }), axisW - 6, y); }
-    g.strokeStyle = 'rgba(255,255,255,.25)'; g.beginPath(); g.moveTo(cx, top); g.lineTo(cx, top + ph); g.stroke();
+    // zones: between the walls, and above / below the flip
+    if (fl != null && fl > pmin && fl < pmax) { g.fillStyle = 'rgba(239,68,68,.045)'; g.fillRect(axisW, top, xP(fl) - axisW, ph); g.fillStyle = 'rgba(34,197,94,.045)'; g.fillRect(xP(fl), top, axisW + pw - xP(fl), ph); }
+    if (wc && wp) { const xa = xP(Math.max(wp, pmin)), xb = xP(Math.min(wc, pmax)); g.fillStyle = 'rgba(255,255,255,.04)'; g.fillRect(xa, top, xb - xa, ph); }
+    // gamma axis ($) with grid
+    g.strokeStyle = 'rgba(255,255,255,.06)'; g.fillStyle = '#7d8896'; g.font = `10px ${mono}`; g.textAlign = 'right';
+    for (const t of QT.niceTicks(-mx, mx, 7)) { const y = Math.round(yG(t)) + .5; if (y < top - 1 || y > top + ph + 1) continue; g.beginPath(); g.moveTo(axisW, y); g.lineTo(axisW + pw, y); g.stroke(); g.fillText((t >= 0 ? '' : '-') + money(Math.abs(t)).replace('-', ''), axisW - 6, y); }
+    // strike axis
+    const pstep = [1, 2, 5, 10, 25, 50, 100, 250, 500, 1000].find(st => (pmax - pmin) / st <= Math.max(6, pw / 70)) || 1000; g.textAlign = 'center';
+    for (let p = Math.ceil(pmin / pstep) * pstep; p <= pmax; p += pstep) { const x = xP(p); g.strokeStyle = 'rgba(255,255,255,.04)'; g.beginPath(); g.moveTo(x, top); g.lineTo(x, top + ph); g.stroke(); g.fillStyle = '#7d8896'; g.fillText(p.toLocaleString(undefined, { maximumFractionDigits: 0 }), x, top + ph + 14); }
+    g.strokeStyle = 'rgba(255,255,255,.3)'; g.beginPath(); g.moveTo(axisW, y0); g.lineTo(axisW + pw, y0); g.stroke();
     // bars
+    let hit = null, hd = 1e9;
     for (const x of rows) {
-      const y = yP(x.p); g.fillStyle = 'rgba(34,197,94,.82)'; g.fillRect(cx, y - th / 2, x.c * sc, th); g.fillStyle = 'rgba(239,68,68,.82)'; g.fillRect(cx + x.u * sc, y - th / 2, -x.u * sc, th);
-      if (th >= 11) { g.font = `10px ${mono}`; g.fillStyle = '#cfe9d8'; g.textAlign = 'left'; if (Math.abs(x.c) > mx * .12) g.fillText(money(x.c), cx + x.c * sc + 4, y); g.fillStyle = '#f0cccc'; g.textAlign = 'right'; if (Math.abs(x.u) > mx * .12) g.fillText(money(x.u), cx + x.u * sc - 4, y); }
+      const cx = xP(x.p); g.fillStyle = 'rgba(34,197,94,.85)'; g.fillRect(cx - bw / 2, yG(x.c), bw, y0 - yG(x.c)); g.fillStyle = 'rgba(239,68,68,.85)'; g.fillRect(cx - bw / 2, y0, bw, yG(x.u) - y0);
+      if (bw >= 22) { g.font = `10px ${mono}`; g.textAlign = 'center'; if (Math.abs(x.c) > mx * .18) { g.fillStyle = '#cfe9d8'; g.fillText(money(x.c), cx, yG(x.c) - 8); } if (Math.abs(x.u) > mx * .18) { g.fillStyle = '#f0cccc'; g.fillText(money(x.u), cx, yG(x.u) + 9); } }
+      if (mo) { const dd = Math.abs(cx - mo.x); if (dd < hd) { hd = dd; hit = x; } }
     }
     // net gamma per strike (line)
-    g.strokeStyle = '#f59e0b'; g.lineWidth = 1.8; g.beginPath(); rows.forEach((x, i) => { const px = cx + x.n * sc, y = yP(x.p); i ? g.lineTo(px, y) : g.moveTo(px, y); }); g.stroke(); g.lineWidth = 1;
-    // levels
-    const LV = [['Call wall', wc, '#ef4444'], ['Put wall', wp, '#22c55e'], ['Gamma flip', fl, '#f59e0b'], ['Magnet', d.magnet_fut, '#a855f7']], put = []; 
-    g.textAlign = 'left'; g.font = `700 10.5px ${ui}`;
-    for (const [n, p, col] of LV) { if (p == null || p < pmin || p > pmax) continue; const y = yP(p); g.strokeStyle = col; g.setLineDash([8, 4]); g.lineWidth = 1.3; g.beginPath(); g.moveTo(axisW, y); g.lineTo(axisW + pw, y); g.stroke(); g.setLineDash([]); put.push([y, n, p, col]); }
-    put.sort((a, b) => a[0] - b[0]); let prev = -99; for (const t of put) { let y = Math.max(t[0], prev + 17); prev = y; const txt = `${t[1]} ${fmt(t[2], 0)}`, tw = g.measureText(txt).width + 12; g.fillStyle = t[3]; g.fillRect(axisW + pw + 6, y - 8, tw, 16); g.fillStyle = '#04121c'; g.fillText(txt, axisW + pw + 12, y); g.strokeStyle = t[3]; g.beginPath(); g.moveTo(axisW + pw, t[0]); g.lineTo(axisW + pw + 6, y); g.stroke(); }
+    g.strokeStyle = '#f59e0b'; g.lineWidth = 1.8; g.beginPath(); rows.forEach((x, i) => { const px = xP(x.p), y = yG(x.n); i ? g.lineTo(px, y) : g.moveTo(px, y); }); g.stroke(); g.lineWidth = 1;
+    // levels: vertical lines, labels in staggered lanes along the top
+    const LV = [['Call wall', wc, '#ef4444'], ['Put wall', wp, '#22c55e'], ['Gamma flip', fl, '#f59e0b'], ['Magnet', d.magnet_fut, '#a855f7']].filter(t => t[1] != null && t[1] >= pmin && t[1] <= pmax).sort((a, b) => a[1] - b[1]);
+    g.font = `700 10.5px ${ui}`; const lanes = [-1e9, -1e9, -1e9];
+    for (const [n, p, col] of LV) {
+      const x = xP(p); g.strokeStyle = col; g.setLineDash([8, 4]); g.lineWidth = 1.3; g.beginPath(); g.moveTo(x, 46); g.lineTo(x, top + ph); g.stroke(); g.setLineDash([]); g.lineWidth = 1;
+      const txt = `${n} ${fmt(p, 0)}`, tw = g.measureText(txt).width + 12; let ln = lanes.findIndex(e => e < x - tw / 2 - 4); if (ln < 0) ln = 0; lanes[ln] = x + tw / 2;
+      const bx = Math.min(Math.max(x - tw / 2, axisW), axisW + pw - tw), cy = 46 + ln * 18;
+      g.fillStyle = col; g.fillRect(bx, cy - 8, tw, 16); g.fillStyle = '#04121c'; g.textAlign = 'center'; g.fillText(txt, bx + tw / 2, cy);
+    }
     // spot
-    const ys = yP(spot); g.strokeStyle = '#fff'; g.lineWidth = 1.6; g.beginPath(); g.moveTo(axisW, ys); g.lineTo(axisW + pw, ys); g.stroke(); g.lineWidth = 1; g.fillStyle = '#fff'; g.fillRect(0, ys - 9, axisW - 3, 18); g.fillStyle = '#000'; g.textAlign = 'right'; g.font = `700 11px ${mono}`; g.fillText(fmt(spot, 0), axisW - 8, ys);
-    g.textAlign = 'center'; g.font = `700 10px ${ui}`; g.fillStyle = '#86e5a6'; g.fillText('CALL GAMMA (dealers stabilise) →', cx + pw / 4, h - 9); g.fillStyle = '#f29a9a'; g.fillText('← PUT GAMMA (dealers amplify)', cx - pw / 4, h - 9); g.fillStyle = '#f59e0b'; g.fillText('orange line = net per strike', cx, top - 4);
+    const xs = xP(spot); g.strokeStyle = '#fff'; g.lineWidth = 1.6; g.beginPath(); g.moveTo(xs, top - 6); g.lineTo(xs, top + ph); g.stroke(); g.lineWidth = 1;
+    { const txt = fmt(spot, 0), tw = g.measureText(txt).width + 14; g.fillStyle = '#fff'; g.fillRect(xs - tw / 2, top + ph + 20, tw, 18); g.fillStyle = '#000'; g.textAlign = 'center'; g.font = `700 11px ${mono}`; g.fillText(txt, xs, top + ph + 29); }
+    // legend
+    g.font = `700 10px ${ui}`; g.textAlign = 'left'; g.fillStyle = '#86e5a6'; g.fillText('▲ CALL GAMMA (dealers stabilise)', axisW, h - 8); g.fillStyle = '#f29a9a'; g.fillText('▼ PUT GAMMA (dealers amplify)', axisW + 230, h - 8); g.fillStyle = '#f59e0b'; g.fillText('orange line = net gamma per strike', axisW + 450, h - 8);
+    // hover
+    if (mo && hit && hd < Math.max(bw, 14) && mo.y > top && mo.y < top + ph) {
+      const cx = xP(hit.p); g.strokeStyle = 'rgba(255,255,255,.35)'; g.beginPath(); g.moveTo(cx, top); g.lineTo(cx, top + ph); g.stroke();
+      QT.tooltip(g, cx, mo.y, [{ text: 'Strike ' + fmt(hit.p, 0) + ' (' + dist2(hit.p, spot) + ')' }, { text: 'call gamma ' + money(hit.c) }, { text: 'put gamma ' + money(hit.u) }, { text: 'net ' + money(hit.n) }], w, h);
+    }
   }
+  const dist2 = (p, s) => ((p / s - 1) * 100 >= 0 ? '+' : '') + ((p / s - 1) * 100).toFixed(2) + '%';
   async function gammaTab(force) {
     const body = $('#gm-body'); body.innerHTML = '<div class="note">Loading option chains and computing dealer gamma...</div>'; $('#tab-note').textContent = '';
     let d; try { d = await getGamma(S.sym, force); } catch (e) { body.innerHTML = `<div class="note">Gamma error: ${e.message}</div>`; return; }
@@ -406,6 +468,7 @@ const FX = (() => {
     $('#gx-minor').onchange = e => { SETTINGS.set('gmMinor', e.target.checked); pushLevels(d); };
     $('#gm-refresh').onclick = () => gammaTab(true);
     new ResizeObserver(() => drawGex()).observe($('#c-gex').parentElement); setTimeout(drawGex, 30);
+    { const c = $('#c-gex'); c.onmousemove = e => { const bb = c.getBoundingClientRect(); drawGex({ x: e.clientX - bb.left, y: e.clientY - bb.top }); }; c.onmouseleave = () => drawGex(); }
     $('#tab-note').textContent = `${d.symbol} · ${pos ? 'positive' : 'negative'} gamma · flip ${flipF != null ? fmt(flipF, 0) : 'none'}`;
     pushLevels(d);
   }
@@ -430,13 +493,13 @@ const FX = (() => {
     const el = $('#sigbar'), sym = S.sym; let d;
     const und = undSym(); let rd = null, rgd = null; try { rd = await getRead(und); } catch (e) { }
     if (GAMMA_SYMS.has(sym)) { try { rgd = await getRange(sym); } catch (e) { } }
-    try { d = await getSignals(sym); } catch (e) { if (sym === S.sym) el.innerHTML = `<span class="dim">Signals need daily history for ${sym}: ${e.message}</span>`; return; }
+    try { d = await getSignals(sym); } catch (e) { if (sym === S.sym) el.innerHTML = `<span class="dim">Insights need daily history for ${sym}: ${e.message}</span>`; return; }
     if (sym !== S.sym) return;
     const c = d.composite, rg = d.regime, ma = d.ma, rs = d.rule_stance;
     let g = '';
     if (cache.gm[sym] && cache.gm[sym].d.ok) { const x = cache.gm[sym].d, f = x.flip_fut; g = `<span class="sb" data-go="gamma"><small>GAMMA</small><b class="${x.regime === 'positive' ? 'up' : 'down'}">${x.regime.toUpperCase()}</b>${f != null ? `<em>flip ${fmt(f, 0)}</em>` : ''}</span>`; }
     el.innerHTML = `<span class="sb sym">${LOGOS.html(sym, 18)}<b>${sym}</b></span>
-      <span class="sb" data-go="signals"><small>${und} SIGNAL</small>${rd && rd.ok ? tag(rd.stance, actCls(rd.stance)) + '<em>' + sgn(rd.score) + '</em>' : '<em>...</em>'}</span>
+      <span class="sb" data-go="signals"><small>${und} READ</small>${rd && rd.ok ? tag(rd.stance, actCls(rd.stance)) + '<em>' + sgn(rd.score) + '</em>' : '<em>...</em>'}</span>
       <span class="sb" data-go="signals"><small>VOL RULES</small>${tag(rs, actCls(rs))}</span>
       <span class="sb" data-go="surfx"><small>${rg.name}</small><b>${rg.last.toFixed(1)}</b><em>${rg.state} (${(rg.rank * 100).toFixed(0)}th pct)</em></span>
       <span class="sb" data-go="board"><small>MA 20/100</small><b class="${ma.state === 'ABOVE' ? 'up' : ma.state === 'BELOW' ? 'down' : ''}">${ma.state}</b><em>${(ma.dist20 * 100).toFixed(1)}% / ${(ma.dist100 * 100).toFixed(1)}%</em></span>${g}
@@ -450,7 +513,8 @@ const FX = (() => {
     if (!onSymbol.first) { onSymbol.first = 1; setTimeout(go, /[?&]solo=/.test(location.search) ? 700 : 3500); } else go();
   }
   function init() {
-    TABS.signals = () => signalsTab(); TABS.gamma = () => gammaTab();
+    TABS.signals = () => signalsTab(); TABS.gamma = () => gammaTab(); TABS.vol = () => volTab();
+    setInterval(() => { if (S.tab === 'vol' && !document.hidden) { const e = $('#vo-top'); if (e) e.innerHTML = ivMoveHtml() + volvolHtml(cache.vv && cache.vv.d); } }, 5000);
     WS.wire();
     const H = Object.assign({ watch: false, quote: true }, LS.get('rod.hide', {})); H.quote = true;   // the quote panel button was removed: keep the panel hidden
     if (!LS.get('rod.hideFix', 0)) { H.watch = false; LS.set('rod.hideFix', 1); }   // the old minimize button saved the watchlist as hidden: show it once

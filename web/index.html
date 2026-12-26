@@ -44,7 +44,7 @@ requestAnimationFrame(loop)})()})()</script><script src="splash-deco.js"></scrip
   <div class="status"><span id="paper-badge" class="pbadge" title="Paper trading account"></span><button id="btn-watch" class="cbtn on" title="Show / hide the watchlist"><span data-ic="list"></span> LIST</button><button id="btn-trade" class="cbtn acc" title="Trade: choose Paper trading or Rithmic"><span data-ic="briefcase"></span> TRADE <span style="opacity:.7">▾</span></button><button id="btn-appfull" class="cbtn" title="Full screen (F11)"><span data-ic="expand"></span> FULL SCREEN</button><span id="feed" class="badge">…</span><span id="clock-ny"></span><span id="clock-lx"></span></div>
 </header>
 <div id="tape"><div id="tape-inner"></div></div>
-<div id="sigbar" class="sigbar"><span class="dim">Loading signals…</span></div>
+<div id="sigbar" class="sigbar" style="display:none"></div>
 
 <section id="world"></section>
 
@@ -76,17 +76,16 @@ requestAnimationFrame(loop)})()})()</script><script src="splash-deco.js"></scrip
 
   <section class="panel" id="p-bottom">
     <nav id="tabs">
-      <button data-tab="signals" data-ws="futures" class="on"><span data-ic="signal"></span>SIGNALS</button>
+      <button data-tab="signals" data-ws="futures" class="on"><span data-ic="signal"></span>INSIGHTS</button>
       <button data-tab="board" data-ws="futures"><span data-ic="target"></span>MARKET BOARD</button>
       <button data-tab="gamma" data-ws="futures"><span data-ic="layers"></span>GAMMA EXPOSURE</button>
       
       <button data-tab="surfx" data-ws="quant"><span data-ic="layers"></span>SURFACES</button>
       <button data-tab="qa" data-ws="quant">QUANT ANALYSIS</button>
       <button data-tab="mc" data-ws="quant">MONTE CARLO</button>
-      <button data-tab="var" data-ws="quant">VaR</button>
       <button data-tab="chain" data-ws="quant">OPTIONS / GREEKS</button>
       <button data-tab="port" data-ws="quant"><span data-ic="target"></span>PORTFOLIO</button>
-      <button data-tab="vwap" data-ws="futures">VWAP LAB</button>
+      <button data-tab="vol" data-ws="quant"><span data-ic="signal"></span>VIX / VXN</button>
       <button data-tab="rt" data-ws="futures"><span data-ic="bolt"></span>REALTIME</button>
       <button data-tab="paper" data-ws="futures" id="tab-paper-btn" style="display:none"><span data-ic="briefcase"></span>PAPER</button>
       <button data-tab="fp" data-ws="flow"><span data-ic="layers"></span>FOOTPRINT</button>
@@ -144,6 +143,7 @@ requestAnimationFrame(loop)})()})()</script><script src="splash-deco.js"></scrip
 
     <div class="tab" id="tab-var"><div id="var-root" class="lb"></div></div>
     <div class="tab" id="tab-port"><div id="port-root" class="lb"></div></div>
+    <div class="tab" id="tab-vol"><div id="vol-root" class="lb"></div></div>
     <div class="tab" id="tab-sharpe"><div id="sharpe-root" class="lb"></div></div>
     <div class="tab" id="tab-ff"><div id="ff-root" class="lb"></div></div>
     <div class="tab" id="tab-lat"><div id="lat-root" class="lb"></div></div>
@@ -156,7 +156,6 @@ requestAnimationFrame(loop)})()})()</script><script src="splash-deco.js"></scrip
     </div>
 
     <div class="tab" id="tab-mc"><div id="mc-root" class="lb"></div></div>
-    <div class="tab" id="tab-vwap"><div id="vwap-root" class="lb"></div></div>
     <div class="tab" id="tab-surf">
       <div class="controls">Underlying <input id="sf-sym" value="QQQ" size="6"> View <select id="sf-mode"><option value="3d">3D (rotating)</option><option value="2d">heatmap</option></select> <button id="sf-run">LOAD</button>
         <span class="dim">Yahoo has no NQ futures options, so QQQ (Nasdaq-100 ETF) is the proxy. Implied vols are computed from bid/ask mids with Black-Scholes.</span></div>

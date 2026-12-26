@@ -306,9 +306,10 @@ class API:
     def meanrev(self, q):
         """Ornstein-Uhlenbeck mean reversion of VIX and VXN (fit by regression, plus simulated paths)."""
         out = {"ok": True}
+        days = int(max(10, min(250, float(q.get("days", ["60"])[0])))); years = int(max(1, min(10, float(q.get("years", ["1"])[0]))))
         for key, sym, nm in (("vix", "^VIX", "VIX"), ("vxn", "^VXN", "VXN")):
             try:
-                out[key] = MR.report(self.md.closes([sym], "10y").iloc[:, 0], nm)
+                out[key] = MR.report(self.md.closes([sym], "10y").iloc[:, 0], nm, days, years)
             except Exception as e:
                 out[key] = {"ok": False, "error": str(e)}
         return out

@@ -29,35 +29,44 @@ def fit_ou(v: np.ndarray) -> dict:
             "half_life_days": float(math.log(2) / -math.log(phi)), "t": tstat}
 
 
-def simulate(v0: float, fit: dict, days: int = 60, n: int = 3000, floor: float = 8.0, seed: int = 7) -> dict:
+def simulate(v0: float, fit: dict, days: int = 60, n: int = 4000, floor: float = 8.0, seed: int = 7, show: int = 40) -> dict:
     rng = np.random.default_rng(seed)
     phi, th, s = fit["phi"], fit["theta"], fit["sigma_d"]
     P = np.empty((n, days + 1))
     P[:, 0] = v0
     for t in range(days):
         P[:, t + 1] = np.maximum(th + phi * (P[:, t] - th) + s * rng.standard_normal(n), floor)
-    q = lambda p: np.percentile(P, p, axis=0)
-    return {"paths": [[round(float(x), 3) for x in P[i]] for i in range(24)],
-            "p05": [round(float(x), 3) for x in q(5)], "p25": [round(float(x), 3) for x in q(25)], "p50": [round(float(x), 3) for x in q(50)],
-            "p75": [round(float(x), 3) for x in q(75)], "p95": [round(float(x), 3) for x in q(95)]}
+    q = lambda p: [round(float(x), 3) for x in np.percentile(P, p, axis=0)]
+    end = P[:, -1]
+    spike = th + 2 * fit["sd_inf"]
+    cross = (P.max(axis=1) >= th) if v0 < th else (P.min(axis=1) <= th)
+    counts, edges = np.histogram(end, bins=34)
+    return {"paths": [[round(float(x), 3) for x in P[i]] for i in range(show)],
+            "p05": q(5), "p25": q(25), "p50": q(50), "p75": q(75), "p95": q(95),
+            "end": {"mean": float(end.mean()), "lo": float(np.percentile(end, 5)), "hi": float(np.percentile(end, 95)),
+                    "hist": {"edges": [round(float(e), 3) for e in edges], "counts": [int(c) for c in counts]}},
+            "prob": {"cross_mean": float(cross.mean()), "end_above_now": float((end > v0).mean()), "end_above_mean": float((end > th).mean()),
+                     "touch_spike": float((P.max(axis=1) >= spike).mean()), "spike": float(spike)}}
 
 
-def report(close: pd.Series, name: str, days: int = 60, hist: int = 252) -> dict:
+def report(close: pd.Series, name: str, days: int = 60, years: int = 1) -> dict:
     c = close.dropna().astype(float)
     if len(c) < 300:
         return {"ok": False, "error": "not enough history"}
     v = c.to_numpy()
     fit = fit_ou(v)
     out = {"ok": fit["ok"], "name": name, "last": float(v[-1]), "n": len(v), "from": str(c.index[0])[:10], "to": str(c.index[-1])[:10]}
-    h = c.tail(hist)
+    h = c.tail(int(max(1, min(10, years)) * 252))
     out["hist"] = {"dates": [str(i)[:10] for i in h.index], "v": [round(float(x), 3) for x in h.to_numpy()]}
+    out["stats"] = {"pct_rank": float((v[:-1] < v[-1]).mean()), "hi_1y": float(c.tail(252).max()), "lo_1y": float(c.tail(252).min()),
+                    "avg_1y": float(c.tail(252).mean()), "avg_all": float(v.mean()), "median_all": float(np.median(v))}
     if not fit["ok"]:
         out.update(fit)
         return out
-    z = (v[-1] - fit["theta"]) / fit["sd_inf"]
     out.update(fit)
-    out["z"] = float(z)
-    out["pull_1m"] = float(fit["theta"] + fit["phi"] ** 21 * (v[-1] - fit["theta"]))       # where the average path is in about a month
-    out["sim"] = simulate(float(v[-1]), fit, days=days)
-    out["days"] = days
+    out["z"] = float((v[-1] - fit["theta"]) / fit["sd_inf"])
+    out["hist"]["z"] = [round(float((x - fit["theta"]) / fit["sd_inf"]), 3) for x in h.to_numpy()]
+    out["pull_1m"] = float(fit["theta"] + fit["phi"] ** 21 * (v[-1] - fit["theta"]))
+    out["days"] = int(days)
+    out["sim"] = simulate(float(v[-1]), fit, days=int(days))
     return out

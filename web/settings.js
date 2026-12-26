@@ -230,7 +230,7 @@ const SETTINGS = (() => {
   // ----------------------------------------------------------------- dialog
   const SECTIONS = [
     ['account', IC('user'), 'Your account'], ['symbol', IC('candle'), 'Symbol'], ['status', IC('list'), 'Status line'], ['scales', IC('arrowsV'), 'Scales & lines'], ['canvas', IC('grid'), 'Canvas'],
-    ['look', IC('palette'), 'Appearance'], ['workspace', IC('futures'), 'Workspace'], ['signals', IC('signal'), 'Signals & gamma'], ['world', IC('target'), 'World page'], ['flow', IC('layers'), 'Footprint & heatmap'], ['trade', IC('briefcase'), 'Trading'], ['sounds', IC('bell'), 'Alerts & sounds'], ['draw', IC('pencil'), 'Drawings'], ['about', IC('info'), 'About'],
+    ['look', IC('palette'), 'Appearance'], ['workspace', IC('futures'), 'Workspace'], ['signals', IC('signal'), 'Insights & gamma'], ['world', IC('target'), 'World page'], ['flow', IC('layers'), 'Footprint & heatmap'], ['trade', IC('briefcase'), 'Trading'], ['sounds', IC('bell'), 'Alerts & sounds'], ['draw', IC('pencil'), 'Drawings'], ['about', IC('info'), 'About'],
   ];
   const tv = () => theme();
   const colorV = k => S[k] || ({ hgridColor: tv().grid, vgridColor: tv().grid, scaleText: tv().dim, scaleLine: tv().line2 }[k]) || '#ffffff';
