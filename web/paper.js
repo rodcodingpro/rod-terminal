@@ -344,7 +344,7 @@ const PAPER = (() => {
     const tt = totals();
     m.innerHTML = `<div class="am-h">Trade with</div>
       <button class="am-i" data-a="paper"><img src="paper-logo.png" alt=""><span><b>Paper trading</b><small>Practice account · equity ${money(tt.eq)}</small></span><em>ready</em></button>
-      <button class="am-i off" data-a="rithmic"><i class="am-r">R</i><span><b>Rithmic</b><small>Eval or funded account · sign in</small></span><em>beta</em></button>
+      <button class="am-i off" data-a="rithmic"><i class="am-r"><img src="/rithmic/rithmic-icon.png" alt="Rithmic"></i><span><b>Rithmic</b><small>Eval or funded account · sign in</small></span><em>beta</em></button>
       <div class="am-n" hidden></div>`;
     const r = anchor.getBoundingClientRect(); m.style.top = (r.bottom + 6) + 'px'; m.style.left = Math.max(8, Math.min(r.left, innerWidth - 330)) + 'px';
     document.body.appendChild(m);
@@ -375,7 +375,7 @@ const PAPER = (() => {
       <div class="rx-foot">Your password stays on this computer and goes only to Rithmic. It is never saved.</div>${attr}`;
     const done = () => `<div class="rx-ok"><i></i><b>Connected to Rithmic</b><span>${esc(S0.user)} · ${esc(S0.system)} · ${S0.kind === 'funded' ? 'Funded' : 'Evaluation'}</span><small>Beta: orders are not enabled yet. Use Paper trading to place trades.</small></div>
       <div class="cx-b"><button class="cx-keep" data-c>Close</button><button class="cx-ok rx-go" id="rx-out">Disconnect</button></div>${attr}`;
-    m.innerHTML = `<div class="cx-card rx-card" role="dialog" aria-modal="true"><div class="cx-top"><i class="am-r">R</i><div><div class="cx-sym">Connect Rithmic</div><div class="cx-sub">Evaluation or funded account</div></div></div><div id="rx-body">${S0.connected ? done() : form()}</div></div>`;
+    m.innerHTML = `<div class="cx-card rx-card" role="dialog" aria-modal="true"><div class="cx-top"><i class="am-r"><img src="/rithmic/rithmic-icon.png" alt="Rithmic"></i><div><div class="cx-sym">Connect Rithmic</div><div class="cx-sub">Evaluation or funded account</div></div></div><div id="rx-body">${S0.connected ? done() : form()}</div></div>`;
     document.body.appendChild(m); const q = s => m.querySelector(s);
     const end = () => { m.classList.add('out'); setTimeout(() => m.remove(), 140); };
     m.addEventListener('mousedown', e => { if (e.target === m) end(); }); m.onkeydown = e => { if (e.key === 'Escape') end(); };
