@@ -363,8 +363,9 @@ const FX = (() => {
     const sym = S.sym; if (!GAMMA_SYMS.has(sym)) { PC.setLevels([]); return; }
     let gd = null, rg = null;
     try { gd = await getGamma(sym); } catch (e) { }
+    if (sym === S.sym) pushLevels(gd);                    // draw the gamma walls at once (do not wait for the slower range forecast)
     try { rg = await getRange(sym); } catch (e) { }
-    if (sym === S.sym) pushLevels(gd, rg);
+    if (sym === S.sym && rg) pushLevels(gd, rg);
   }
   async function strip() {
     const el = $('#sigbar'), sym = S.sym; let d;
@@ -387,7 +388,7 @@ const FX = (() => {
 
   function onSymbol() {
     const go = () => { strip(); refreshLevels().then(() => strip()); };
-    if (!onSymbol.first) { onSymbol.first = 1; setTimeout(go, 3500); } else go();
+    if (!onSymbol.first) { onSymbol.first = 1; setTimeout(go, /[?&]solo=/.test(location.search) ? 700 : 3500); } else go();
   }
   function init() {
     TABS.signals = () => signalsTab(); TABS.gamma = () => gammaTab();
@@ -409,4 +410,4 @@ const FX = (() => {
   return { init, onSymbol, getSignals, getGamma, strip };
 })();
 window.FUTURES = FX;
-function futuresInit() { FX.init(); }
+function futuresInit() { FX.init(); if (/[?&]solo=/.test(location.search)) FX.onSymbol(); }   // small chart panes boot before this file is loaded: start the gamma levels now

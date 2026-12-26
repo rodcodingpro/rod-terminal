@@ -27,6 +27,9 @@ const PAPER = (() => {
     } catch (e) { }
   }
   setTimeout(() => pull(), 1500);
+  // several charts (LAYOUT) = several small pages: keep each one in step with the account saved by the others
+  window.addEventListener('storage', e => { if (e.key !== KEY || !e.newValue) return; try { const s = JSON.parse(e.newValue); if (s && s.start != null && (s.u || 0) > (A.u || 0)) { A = s; render(); } } catch (x) { } });
+  let PV = null;   // in a small chart pane: the entry / TP / SL preview lines sent by the main window
   const f2 = (v, d = 2) => v == null || !isFinite(v) ? '—' : QT.fmt(v, d);
   const money = v => (v < 0 ? '−$' : '$') + Math.abs(v).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const roundTick = (p, s) => { const t = spec(s).tick; return Math.round(p / t) * t; };
@@ -286,6 +289,7 @@ const PAPER = (() => {
       color: o.tag === 'TP' ? '#22c55e' : o.tag === 'SL' ? '#ef4444' : o.side === 'buy' ? '#38bdf8' : '#fb923c',
       label: `${o.tag ? o.tag + ' · ' : ''}${o.side.toUpperCase()} ${o.type === 'stop' ? 'STP' : 'LMT'} ${o.qty} @ ${f2(o.price, d)}`,
     });
+    if (PV && PV.sym === sym && PV.lines) for (const l of PV.lines) out.push(l);
     return out;
   }
   function chartMenu({ price, last, sym, dec: dd }) {
@@ -310,7 +314,18 @@ const PAPER = (() => {
       { label: 'Change price…', icon: IC('pencil'), action: () => { UI.ask('New price:', o.price).then(t => { const v = parseFloat(t); if (isFinite(v)) modify(o.id, v); }); } },
       { label: 'Cancel order', icon: '✕', cls: 'red', action: () => cancel(o.id) }];
   }
+  function previewShare() {
+    if (document.body.classList.contains('solo')) { window.addEventListener('message', e => { const m = e.data; if (e.origin === location.origin && m && m.rodPv) { PV = m.rodPv; PC.redraw(); } }); return; }
+    let last = '', n = 0;
+    setInterval(() => {
+      const host = document.getElementById('mc'); if (!host || !host.querySelector('iframe')) { last = ''; return; }
+      const ls = isOpen() && T.tab === 'order' ? chartLines(S.sym).filter(l => String(l.id).startsWith('pv-')).map(l => Object.assign({}, l, { draggable: false, label: String(l.label).replace('  (drag)', '') })) : [];
+      const j = JSON.stringify({ sym: S.sym, ls }); if (j === last && ++n % 6) return; last = j;
+      host.querySelectorAll('iframe').forEach(f => { try { f.contentWindow.postMessage({ rodPv: { sym: S.sym, lines: ls } }, location.origin); } catch (x) { } });
+    }, 300);
+  }
   function init() {
+    previewShare();
     PC.setExternal({
       lines: chartLines, menu: chartMenu, lineMenu,
       marks: sym => A.fills.filter(f => f.sym === sym).map(f => ({ t: f.t, p: f.price, side: f.side, qty: f.qty })),
