@@ -491,7 +491,7 @@ function toggleBottom(force) {
   setTimeout(() => { PC.redraw(); if (!on && S.tab !== 'news') openTab(S.tab); }, 60);
 }
 $('#bcol').onclick = () => toggleBottom();
-$('#btn-trade').onclick = () => PAPER.togglePanel();
+$('#btn-trade').onclick = e => PAPER.acctMenu(e.currentTarget);
 $$('[data-open-trade]').forEach(b => b.onclick = () => PAPER.openPanel(b.dataset.openTrade || undefined));
 window.addEventListener('keydown', e => { if (/INPUT|SELECT|TEXTAREA/.test(document.activeElement?.tagName)) return; if (e.altKey && (e.key === 'b' || e.key === 'B')) { e.preventDefault(); toggleBottom(); } if (e.shiftKey && (e.key === 'T')) { e.preventDefault(); PAPER.togglePanel(); } });
 window.addEventListener('resize', () => { clearTimeout(window._rz); window._rz = setTimeout(() => { chart(); if (S.tab !== 'news') openTab(S.tab); }, 200); });
@@ -528,7 +528,7 @@ window.addEventListener('keydown', e => { if (e.key === 'Escape' && document.bod
   SP(40); status(); setInterval(status, 5000); SP(65);
   watch(); setInterval(watch, 4000); SP(90);
   setSymbol(new URLSearchParams(location.search).get('s') || 'NQ=F');
-  setInterval(quote, 1000); setInterval(dom, 3000);
+  (function qloop() { quote().finally(() => setTimeout(qloop, (window.PAPER && PAPER.fast && PAPER.fast()) ? 450 : 1000)); })(); setInterval(dom, 3000);
   setInterval(() => { if (!isDaily(S.iv)) chart(); }, 8000);
   news(); setInterval(() => { if (S.tab === 'news') news(); }, 45000);
   const t = new URLSearchParams(location.search).get('tab'); { if (t) setTimeout(() => openTab(t), 0); else setTimeout(() => { const f = typeof WS !== 'undefined' ? WS.first() : null; if (f) openTab(f); else if (window.BOOT) BOOT.mark('view'); }, 0); };

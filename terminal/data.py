@@ -160,7 +160,7 @@ class MarketData:
         (keeps the number of Yahoo requests low so you don't get rate-limited)."""
         if self.demo:
             return demo.quote(symbol)
-        q = self.cache.get(("q", symbol), 1 if book else 2, lambda: self._quote_any(symbol))
+        q = self.cache.get(("q", symbol), 0.4 if book else 2, lambda: self._quote_any(symbol))
         return {**q, **self._book(symbol)} if book and not q.get("error") else q
 
     def _quote(self, symbol):
@@ -350,11 +350,14 @@ class MarketData:
             c = df["Close"]
             # 1) one-bar jump that comes straight back (close far from both neighbours, neighbours close to each other)
             prev, nxt = c.shift(1), c.shift(-1)
-            jump = ((c / prev - 1).abs() > 0.004) & ((c / nxt - 1).abs() > 0.004) & ((prev / nxt - 1).abs() < 0.002)
+            # the limit follows how much this market normally moves from one bar to the next (about 12 times that, never under 0.15%)
+            nr = c.pct_change().abs().rolling(60, min_periods=15).median().bfill().fillna(0.0003)
+            thr = (nr * 12).clip(lower=0.0015, upper=0.004)
+            jump = ((c / prev - 1).abs() > thr) & ((c / nxt - 1).abs() > thr) & ((prev / nxt - 1).abs() < thr / 2)
             df = df[~jump.fillna(False)]
             # 2) wicks: limit High/Low to the body plus a tolerance based on the normal bar range
             rng = ((df["High"] - df["Low"]) / df["Close"]).rolling(60, min_periods=10).median().bfill()
-            tol = (rng * 4).clip(lower=0.0012, upper=0.02)
+            tol = (rng * 5).clip(lower=0.002, upper=0.02)
             bh, bl = df[["Open", "Close"]].max(axis=1), df[["Open", "Close"]].min(axis=1)
             df["High"] = np.minimum(df["High"], bh * (1 + tol))
             df["Low"] = np.maximum(df["Low"], bl * (1 - tol))

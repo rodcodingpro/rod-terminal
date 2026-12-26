@@ -87,6 +87,88 @@ const FX = (() => {
     const so = SETTINGS.get(), d = await api(`gamma?s=${encodeURIComponent(sym)}&show=${so.gmWindow / 100}&days=${so.gmDays}`); cache.gm[sym] = { t: Date.now(), d }; return d;
   }
 
+  // ------------------------------------------------------------ expected range (day + week + month + implied vol)
+  async function getRange(sym, force) {
+    const c = cache.rg && cache.rg[sym]; if (!force && c && Date.now() - c.t < 300000) return c.d;
+    const d = await api('exprange?s=' + encodeURIComponent(sym)); (cache.rg = cache.rg || {})[sym] = { t: Date.now(), d }; return d;
+  }
+  const rgWhen = r => r.for_session === 'today' ? 'today' : 'tomorrow';
+  function rangeLevels(r) {
+    if (!r || !r.ok || !(r.pred > 0)) return [];
+    if (r.for_session === 'today' && r.today_low != null) {
+      const top = r.today_low + r.pred, bot = r.today_high - r.pred, out = [];
+      if (top > r.today_high) out.push({ price: top, label: 'Range top if low holds ' + fmt(top, 0), kind: 'level' });
+      if (bot < r.today_low) out.push({ price: bot, label: 'Range bottom if high holds ' + fmt(bot, 0), kind: 'level' });
+      return out;
+    }
+    return [{ price: r.ref_price + r.pred / 2, label: 'Expected range top ' + fmt(r.ref_price + r.pred / 2, 0), kind: 'level' },
+            { price: r.ref_price - r.pred / 2, label: 'Expected range bottom ' + fmt(r.ref_price - r.pred / 2, 0), kind: 'level' }];
+  }
+  function rangeHtml(r, sym) {
+    if (!r && !GAMMA_SYMS.has(sym)) return '';
+    if (!r || !r.ok) return `<div class="note">Expected range is not available right now${r && r.error ? ' (' + r.error + ')' : ''}.</div>`;
+    const w = rgWhen(r), I = r.inputs, mx = Math.max(...r.models.map(m => m.mae));
+    const rows = r.models.map(m => `<tr class="${m.key === r.best ? 'best' : ''}"><td class="l">${m.key === 'vol' ? 'Options market (' + r.vol_name + ')' : m.key === 'all' ? 'Day + week + month + ' + r.vol_name : m.name}</td>
+      <td><div class="rg-bar"><i class="${m.key === 'all' ? 'all' : ''}" style="width:${(m.mae / mx * 100).toFixed(1)}%"></i></div></td>
+      <td>${fmt(m.mae, 1)} pts</td><td class="${m.vs_base < -.005 ? 'up' : 'dim'}">${m.vs_base == null || m.key === 'same' ? '' : (m.vs_base * 100).toFixed(1) + '%'}</td></tr>`).join('');
+    const sofar = r.today_so_far != null ? ` So far today: <b>${fmt(r.today_so_far, 0)} pts</b> (${(r.used * 100).toFixed(0)}% of the expected range).` : '';
+    return `<div class="sec">Expected range ${w} <small>${sym} &middot; how far price should travel from low to high</small></div>
+      <div class="rg-wrap"><div class="tile big"><small>EXPECTED RANGE ${w.toUpperCase()}</small><b>~${fmt(r.pred, 0)} pts</b><span>${(r.pred_pct * 100).toFixed(2)}% of price &middot; bigger than ${(r.percentile * 100).toFixed(0)}% of the last 500 days</span></div>
+      <div class="rg-txt">Half of the days land between <b>${fmt(r.band50[0], 0)}</b> and <b>${fmt(r.band50[1], 0)}</b> pts, and 8 days in 10 between <b>${fmt(r.band80[0], 0)}</b> and <b>${fmt(r.band80[1], 0)}</b> pts.${sofar}
+      <div class="dim">Inputs: last day ${fmt(I.day, 0)} &middot; week ${fmt(I.week, 0)} &middot; month ${fmt(I.month, 0)}${I.vol_implied != null ? ' &middot; ' + r.vol_name + ' ' + fmt(I.vol_last, 1) + ' implies ' + fmt(I.vol_implied, 0) : ''} pts.</div></div></div>
+      <table class="tbl rgt"><tr><th class="l">Model (average error, smaller is better)</th><th></th><th>Error</th><th>vs same as today</th></tr>${rows}</table>
+      <div class="note">Tested out of sample: ${r.n_test} days since ${r.test_from}, each forecast made only with data from before that day. The range is a size, not a direction: it does not say if price goes up or down. Lines on the chart (Levels button) show where that size would put the high and low. This is an estimate, not a promise.</div>`;
+  }
+
+  // ------------------------------------------------------------ Sharpe ratio: return per unit of risk
+  async function getSharpe(sym, force) {
+    const c = cache.sh && cache.sh[sym]; if (!force && c && Date.now() - c.t < 600000) return c.d;
+    const d = await api('sharpe?s=' + encodeURIComponent(sym)); (cache.sh = cache.sh || {})[sym] = { t: Date.now(), d }; return d;
+  }
+  function sharpeHtml(r, sym) {
+    if (!r || !r.ok || !r.rows.length) return `<div class="note">Sharpe ratio is not available for ${sym} right now${r && r.error ? ' (' + r.error + ')' : ''}.</div>`;
+    const grade = v => v == null ? '<span class="dim">-</span>' : v >= 1 ? '<span class="up">good</span>' : v >= 0 ? '<span class="dim">weak</span>' : '<span class="down">negative</span>';
+    const pc = (v, d) => (v >= 0 ? '+' : '') + (v * 100).toFixed(d == null ? 1 : d) + '%';
+    const rows = r.rows.map(x => `<tr><td class="l">${x.label}</td><td class="${x.ret >= 0 ? 'up' : 'down'}">${pc(x.ret)}</td><td>${(x.vol * 100).toFixed(1)}%</td>
+      <td><b class="${x.sharpe == null ? '' : x.sharpe >= 0 ? 'up' : 'down'}">${x.sharpe == null ? '-' : x.sharpe.toFixed(2)}</b></td><td>${grade(x.sharpe)}</td><td class="${x.total >= 0 ? 'up' : 'down'}">${pc(x.total)}</td></tr>`).join('');
+    return `<div class="sec">Return per unit of risk: Sharpe ratio <small>${sym} &middot; daily closes up to ${r.as_of}</small></div>
+      <table class="tbl shp"><tr><th class="l">Period</th><th>Return per year</th><th>Risk per year (volatility)</th><th>Sharpe</th><th>Reading</th><th>Real return in the period</th></tr>${rows}</table>
+      <div class="note"><b>Sharpe ratio = (return &minus; risk-free rate) &divide; risk.</b> It tells how much return you got for each unit of risk (the swings in price). Above 1 is good, 0 to 1 is weak, below 0 means you lost money. Return and risk are yearly numbers made from the daily changes (&times;${r.periods_per_year} days for return, &times;&radic;${r.periods_per_year} for risk). I use a risk-free rate of ${(r.rf * 100).toFixed(0)}% to keep it simple. A short period (1 month) jumps around a lot, so trust the longer ones more. This is the past of ${sym}, it is not a promise.</div>`;
+  }
+
+  // ------------------------------------------------------------ expected move from VIX / VXN (index level / sqrt(252))
+  async function getVV(force) {
+    const c = cache.vv; if (!force && c && Date.now() - c.t < 600000) return c.d;
+    const d = await api('volvol'); cache.vv = { t: Date.now(), d }; return d;
+  }
+  function volvolHtml(vv) {
+    if (!vv || !vv.ok) return '';
+    const D = Math.sqrt(252), rd = r => r == null ? '' : r > .8 ? '<span class="down">HIGH: the index itself can jump</span>' : r < .3 ? '<span class="up">LOW: calm</span>' : '<span class="dim">normal</span>';
+    const rows = [['VVIX', 'VIX', vv.vix], ['VVXN', 'VXN', vv.vxn]].map(([n, base, x]) => {
+      if (!x || x.error || !(x.volvol > 0)) return `<tr><td class="l"><b>${n}</b></td><td colspan="5" class="dim">not available right now</td></tr>`;
+      const d = x.volvol / D, pts = x.level * d / 100;
+      return `<tr><td class="l"><b>${n}</b><small>${x.source}</small></td><td><b>${x.volvol.toFixed(1)}</b></td><td>${base} ${x.level.toFixed(2)}</td>
+        <td><b>&plusmn;${d.toFixed(1)}%</b><small>&plusmn;${pts.toFixed(2)} ${base} points</small></td><td>${x.rank != null ? (n => n + (n % 100 > 10 && n % 100 < 14 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th'))(Math.round(x.rank * 100)) : '-'}</td><td class="l">${rd(x.rank)}</td></tr>`;
+    }).join('');
+    return `<div class="sec">Volatility of volatility <small>how fast VIX and VXN themselves move</small></div>
+      <table class="tbl ivm"><tr><th class="l">Index</th><th>Level</th><th>Reads</th><th>Its own daily move</th><th>Percentile</th><th class="l">Meaning</th></tr>${rows}</table>
+      <div class="note">VVIX is the official CBOE index for the VIX. There is no official one for the VXN, so <b>VVXN here is computed by me</b>: the yearly volatility of the daily changes of the VXN over the last 20 days. The same formula applies: <b>level &divide; 15.87 = how much the VIX / VXN itself moves in a day</b>. When this is high, the fear index can jump, and big moves in NQ and ES come more often.</div>`;
+  }
+  function ivMoveHtml() {
+    const D = Math.sqrt(252), rows = [['S&P 500', '^VIX', 'VIX', 'ES=F', 'ES'], ['Nasdaq-100', '^VXN', 'VXN', 'NQ=F', 'NQ']].map(([n, vs, vn, fs, fn]) => {
+      const v = S.quotes[vs] && S.quotes[vs].last, p = S.quotes[fs] && S.quotes[fs].last;
+      if (!(v > 0) || !(p > 0)) return `<tr><td class="l"><b>${n}</b><small>${vn}</small></td><td colspan="6" class="dim">waiting for ${vn} / ${fn} prices...</td></tr>`;
+      const d = v / D, pts = p * d / 100, wk = d * Math.sqrt(5), mo = d * Math.sqrt(21);
+      return `<tr><td class="l"><b>${n}</b><small>${vn} &divide; ${D.toFixed(2)}</small></td><td>${v.toFixed(2)}</td>
+        <td><b>&plusmn;${d.toFixed(2)}%</b></td><td><b>&plusmn;${fmt(pts, 0)}</b><small>${fn} points</small></td>
+        <td><span class="down">${fmt(p - pts, 0)}</span> &ndash; <span class="up">${fmt(p + pts, 0)}</span><small>${fn} now ${fmt(p, 0)}</small></td>
+        <td>&plusmn;${wk.toFixed(1)}%<small>${fmt(p * wk / 100, 0)} pts</small></td><td>&plusmn;${mo.toFixed(1)}%<small>${fmt(p * mo / 100, 0)} pts</small></td></tr>`;
+    }).join('');
+    return `<div class="sec">Expected move from VIX and VXN <small>the options market's own daily estimate</small></div>
+      <table class="tbl ivm"><tr><th class="l">Index</th><th>Level</th><th>Daily move</th><th>In points</th><th>1-day zone</th><th>Weekly</th><th>Monthly</th></tr>${rows}</table>
+      <div class="note"><b>How it works:</b> VIX and VXN are <b>yearly</b> numbers. A year has about 252 trading days and &radic;252 &asymp; 15.87 (people round it to 16). So <b>daily move = VIX &divide; 15.87</b>. Weekly uses &radic;5 days and monthly &radic;21 days. About 2 days in 3 should end inside the 1-day zone and about 19 in 20 inside twice that. Real markets have fat tails, so big days come more often than this math says. This is the close-to-close move: the high-low range is usually about 1.6 times bigger.</div>`;
+  }
+
   // ------------------------------------------------------------ market read from the QQQ / SPY option surfaces
   const undSym = () => { const v = LS.get('rod.sigUnd', ''); if (v === 'QQQ' || v === 'SPY') return v; return /^(ES|MES|\^GSPC|SPY)/i.test(S.sym) ? 'SPY' : 'QQQ'; };
   async function getRead(u, force) {
@@ -118,7 +200,11 @@ const FX = (() => {
     const body = $('#sg-body'); body.innerHTML = '<div class="note">Reading the option surfaces and 10 years of data...</div>';
     $('#tab-note').textContent = '';
     const und = undSym(); let d, rd = null;
-    try { [d, rd] = await Promise.all([getSignals(S.sym, force), getRead(und, force).catch(e => ({ ok: false, error: e.message }))]); } catch (e) { body.innerHTML = `<div class="note">Signals error: ${e.message}</div>`; return; }
+    let rgd = null, vvd = null;
+    let shd = null; const shSym = S.sym;
+    getSharpe(shSym, force).then(x => { shd = x; const e = $('#sh-slot'); if (e && shSym === S.sym) e.innerHTML = sharpeHtml(x, shSym); }).catch(() => { });
+    getVV(force).then(x => { vvd = x; const e = $('#vv-slot'); if (e) e.innerHTML = volvolHtml(x); }).catch(() => { });
+    try { [d, rd, rgd] = await Promise.all([getSignals(S.sym, force), getRead(und, force).catch(e => ({ ok: false, error: e.message })), (GAMMA_SYMS.has(S.sym) ? getRange(S.sym, force).catch(e => ({ ok: false, error: e.message })) : null)]); } catch (e) { body.innerHTML = `<div class="note">Signals error: ${e.message}</div>`; return; }
     d.read = rd;
     const c = d.composite, rg = d.regime, ma = d.ma, sz = d.sizing, m = c.metrics, bh = c.bh_metrics;
     const lab = c.label, rs = d.rule_stance;
@@ -149,6 +235,10 @@ const FX = (() => {
       <div class="sg-head"><div class="sg-verdict ${actCls(rd && rd.ok ? rd.stance : 'WAIT')}">${headline(d)}</div><span class="und-pick" id="und-pick"><small>SIGNAL FROM</small><button data-u="QQQ" class="${und === 'QQQ' ? 'on' : ''}">QQQ</button><button data-u="SPY" class="${und === 'SPY' ? 'on' : ''}">SPY</button></span><span class="dim small">${d.symbol} &middot; daily bars to ${d.as_of} &middot; ${d.bars} days of history</span>
         <button class="mini" id="sg-refresh"><span data-ic="refresh" data-sz="12"></span> refresh</button></div>
       ${readHtml(rd, und)}
+      ${rangeHtml(rgd, S.sym)}
+      ${ivMoveHtml()}
+      <div id="sh-slot">${shd ? sharpeHtml(shd, S.sym) : ''}</div>
+      <div id="vv-slot">${volvolHtml(vvd)}</div>
       <div class="tiles">${tiles}</div>
       <div class="sec">Quant dashboard <small>the numbers behind the signals, in plain words</small></div>
       <div class="tiles qd">${(d.quant_stats || []).map(q => `<div class="tile"><small>${q.k}</small><b>${q.fmt === 'pct' ? (q.v * 100).toFixed(2) + '%' : q.fmt === 'pts' ? fmt(q.v, 1) : q.v.toFixed(2)}</b><span>${q.hint}</span></div>`).join('')}</div>
@@ -262,18 +352,24 @@ const FX = (() => {
   }
 
   // ------------------------------------------------------------ chart overlay + signal strip
-  function pushLevels(d) {
-    if (!d || !d.ok) { PC.setLevels([]); return; }
+  function pushLevels(d, rg) {
+    if (rg === undefined) { const c = cache.rg && cache.rg[S.sym]; rg = c ? c.d : null; }
+    const rl = rangeLevels(rg);
+    if (!d || !d.ok) { PC.setLevels(rl); return; }
     const minor = SETTINGS.get().gmMinor !== false;
-    PC.setLevels(d.levels.filter(l => minor || !['pos', 'neg'].includes(l.kind)).map(l => ({ price: l.price, label: l.name, kind: l.kind })));
+    PC.setLevels(d.levels.filter(l => minor || !['pos', 'neg'].includes(l.kind)).map(l => ({ price: l.price, label: l.name, kind: l.kind })).concat(rl));
   }
   async function refreshLevels() {
     const sym = S.sym; if (!GAMMA_SYMS.has(sym)) { PC.setLevels([]); return; }
-    try { const d = await getGamma(sym); if (sym === S.sym) pushLevels(d); } catch (e) { PC.setLevels([]); }
+    let gd = null, rg = null;
+    try { gd = await getGamma(sym); } catch (e) { }
+    try { rg = await getRange(sym); } catch (e) { }
+    if (sym === S.sym) pushLevels(gd, rg);
   }
   async function strip() {
     const el = $('#sigbar'), sym = S.sym; let d;
-    const und = undSym(); let rd = null; try { rd = await getRead(und); } catch (e) { }
+    const und = undSym(); let rd = null, rgd = null; try { rd = await getRead(und); } catch (e) { }
+    if (GAMMA_SYMS.has(sym)) { try { rgd = await getRange(sym); } catch (e) { } }
     try { d = await getSignals(sym); } catch (e) { if (sym === S.sym) el.innerHTML = `<span class="dim">Signals need daily history for ${sym}: ${e.message}</span>`; return; }
     if (sym !== S.sym) return;
     const c = d.composite, rg = d.regime, ma = d.ma, rs = d.rule_stance;
@@ -284,6 +380,7 @@ const FX = (() => {
       <span class="sb" data-go="signals"><small>VOL RULES</small>${tag(rs, actCls(rs))}</span>
       <span class="sb" data-go="surfx"><small>${rg.name}</small><b>${rg.last.toFixed(1)}</b><em>${rg.state} (${(rg.rank * 100).toFixed(0)}th pct)</em></span>
       <span class="sb" data-go="board"><small>MA 20/100</small><b class="${ma.state === 'ABOVE' ? 'up' : ma.state === 'BELOW' ? 'down' : ''}">${ma.state}</b><em>${(ma.dist20 * 100).toFixed(1)}% / ${(ma.dist100 * 100).toFixed(1)}%</em></span>${g}
+      ${rgd && rgd.ok ? `<span class="sb" data-go="signals" title="Expected high-low range ${rgWhen(rgd)}: day + week + month + ${rgd.vol_name}"><small>RANGE ${rgWhen(rgd).toUpperCase()}</small><b>~${fmt(rgd.pred, 0)} pts</b><em>${rgd.used != null ? (rgd.used * 100).toFixed(0) + '% used' : (rgd.pred_pct * 100).toFixed(1) + '%'}</em></span>` : ''}
       <span class="sb grow"><em>${rd && rd.ok ? rd.headline : ''}</em></span><button class="mini" id="sb-open">details</button>`;
     $('#sb-open').onclick = () => openTab('signals'); $$('#sigbar [data-go]').forEach(x => x.onclick = () => openTab(x.dataset.go));
   }

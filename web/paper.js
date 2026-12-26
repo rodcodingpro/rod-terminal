@@ -43,7 +43,8 @@ const PAPER = (() => {
     const closes = A.fills.filter(f => f.pnl), wins = closes.filter(f => f.pnl > 0), losses = closes.filter(f => f.pnl < 0);
     const gw = wins.reduce((a, f) => a + f.pnl, 0), gl = -losses.reduce((a, f) => a + f.pnl, 0);
     let peak = A.start, mdd = 0; for (const e of A.eq) { peak = Math.max(peak, e[1]); mdd = Math.min(mdd, e[1] / peak - 1); }
-    return { trades: closes.length, win: closes.length ? wins.length / closes.length : null, pf: gl ? gw / gl : null, avgW: wins.length ? gw / wins.length : null, avgL: losses.length ? -gl / losses.length : null, mdd };
+    const pn = closes.map(f => f.pnl), mu = pn.length ? pn.reduce((a, b) => a + b, 0) / pn.length : 0, sd = pn.length > 4 ? Math.sqrt(pn.reduce((a, b) => a + (b - mu) * (b - mu), 0) / (pn.length - 1)) : 0;
+    return { trades: closes.length, win: closes.length ? wins.length / closes.length : null, pf: gl ? gw / gl : null, avgW: wins.length ? gw / wins.length : null, avgL: losses.length ? -gl / losses.length : null, mdd, sharpe: sd > 0 ? mu / sd : null };
   }
   function snap() { const t = totals(); const now = Date.now(); const last = A.eq.at(-1); if (!last || now - last[0] > 20000 || Math.abs(t.eq - last[1]) > 1e-6 && now - last[0] > 3000) { A.eq.push([now, +t.eq.toFixed(2)]); if (A.eq.length > 3000) A.eq.splice(0, A.eq.length - 3000); save(); } }
 
@@ -108,8 +109,9 @@ const PAPER = (() => {
   function reset() { A = fresh(); save(); render(); }
 
   // ---------------------------------------------------------------- prices
+  const PXT = {};
   async function fetchPx(sym) { try { const q = await api('quote?s=' + encodeURIComponent(sym) + '&book=0'); if (q.last != null) feed(sym, q.last); } catch (e) { } }
-  function feed(sym, px) { if (px == null || !isFinite(px) || px <= 0) return; const old = PX[sym]; if (old != null && Math.abs(px / old - 1) > .03) { const o = OUT[sym]; if (!o || Math.abs(px / o - 1) > .01) { OUT[sym] = px; return; } } delete OUT[sym]; const ch = PX[sym] !== px; PX[sym] = px; if (A.orders.some(o => o.sym === sym)) check(sym); if (ch && (A.pos[sym] || sym === S.sym)) { renderTicket(); if (S.tab === 'paper') renderTab(); } }
+  function feed(sym, px) { if (px == null || !isFinite(px) || px <= 0) return; const old = PX[sym]; if (old != null && Math.abs(px / old - 1) > .03) { const o = OUT[sym]; if (!o || Math.abs(px / o - 1) > .01) { OUT[sym] = px; return; } } delete OUT[sym]; const ch = PX[sym] !== px; PX[sym] = px; PXT[sym] = Date.now(); if (A.orders.some(o => o.sym === sym)) check(sym); if (ch && (A.pos[sym] || sym === S.sym)) { renderTicket(); if (S.tab === 'paper') renderTab(); } }
   function symbols() { return [...new Set([...Object.keys(A.pos), ...A.orders.map(o => o.sym)])]; }
   setInterval(() => { for (const s of symbols()) if (s !== S.sym && !(S.quotes[s] && Date.now() - (S.quotes[s]._t || 0) < 6000)) fetchPx(s); snap(); }, 4000);
 
@@ -124,7 +126,7 @@ const PAPER = (() => {
     panel.classList.add('open'); document.body.classList.add('trade-open');
     resetLevels(); renderPanel(true);
   }
-  function closePanel() { if (panel) panel.classList.remove('open'); document.body.classList.remove('trade-open'); }
+  function closePanel() { if (panel) panel.classList.remove('open'); document.body.classList.remove('trade-open'); PC.redraw(); }
   function togglePanel() { isOpen() ? closePanel() : openPanel(); }
   const tk = () => spec(S.sym).tick;
   function ref() {   // entry reference: limit/stop price, else ask (buy) / bid (sell)
@@ -133,7 +135,7 @@ const PAPER = (() => {
   }
   function resetLevels() {
     const px = PX[S.sym], c = cfg(); if (px == null) return;
-    if (!T.price || T.sym !== S.sym) T.price = roundTick(T.side === 'buy' ? px - 4 * tk() : px + 4 * tk(), S.sym);
+    if (!T.price || T.sym !== S.sym) T.price = roundTick(T.type === 'stop' ? (T.side === 'buy' ? px + 4 * tk() : px - 4 * tk()) : (T.side === 'buy' ? px + tk() : px), S.sym);   // limit starts AT the market (fills now): drag the line to wait for a better price
     T.sym = S.sym; const r = ref(), sg = T.side === 'buy' ? 1 : -1;
     T.tp = roundTick(r + sg * c.tpPts, S.sym); T.sl = roundTick(r - sg * c.slPts, S.sym);
   }
@@ -165,7 +167,7 @@ const PAPER = (() => {
     q('#tp-close').onclick = closePanel; q('#tp-set').onclick = () => SETTINGS.open('trade');
     panel.querySelectorAll('[data-tt]').forEach(b => b.onclick = () => { T.tab = b.dataset.tt; panel.querySelectorAll('[data-tt]').forEach(x => x.classList.toggle('on', x === b)); panel.querySelectorAll('[data-tb]').forEach(x => x.hidden = x.dataset.tb !== T.tab); q('.tp-foot').hidden = T.tab !== 'order'; renderPanel(); });
     panel.querySelectorAll('[data-side]').forEach(b => b.onclick = () => { T.side = b.dataset.side; T.price = null; resetLevels(); renderPanel(true); });
-    panel.querySelectorAll('[data-ty]').forEach(b => b.onclick = () => { T.type = b.dataset.ty; T.price = null; resetLevels(); renderPanel(true); });
+    panel.querySelectorAll('[data-ty]').forEach(b => b.onclick = () => { T.type = b.dataset.ty; T.price = null; if (T.type !== 'market') { T.tpOn = true; T.slOn = true; } resetLevels(); renderPanel(true); });
     panel.querySelectorAll('[data-st]').forEach(i => i.onclick = () => { T.price = roundTick((T.price || ref()) + +i.dataset.st * tk(), S.sym); renderPanel(true); });
     panel.querySelectorAll('[data-q]').forEach(i => i.onclick = () => { T.qty = Math.max(1, getQty() + +i.dataset.q); renderPanel(true); });
     const num = (id, fn) => { const el = q(id); el.onfocus = () => T.editing = id; el.onblur = () => { T.editing = null; renderPanel(true); }; el.oninput = () => { const v = parseFloat(el.value); if (isFinite(v)) { fn(v); renderPanel(false); } }; };
@@ -180,7 +182,7 @@ const PAPER = (() => {
     panel.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.tagName === 'INPUT') { e.target.blur(); submit(); } if (e.key === 'Escape') closePanel(); });
   }
   async function submit() {
-    if (PX[S.sym] == null) await fetchPx(S.sym);
+    if (PX[S.sym] == null || (T.type === 'market' && Date.now() - (PXT[S.sym] || 0) > 1200)) await Promise.race([fetchPx(S.sym), new Promise(r => setTimeout(r, 700))]);   // fill on a fresh price, never wait long
     const r = ref(); if (r == null) { UI.toast('No price yet for ' + S.sym, 'err'); return; }
     place({ sym: S.sym, side: T.side, type: T.type, qty: getQty(), price: T.type === 'market' ? null : T.price, tp: T.tpOn ? T.tp : null, sl: T.slOn ? T.sl : null, tif: T.tif });
   }
@@ -213,6 +215,7 @@ const PAPER = (() => {
       if (full || T.editing !== '#tp-slp') q('#tp-slp').value = (+T.sl).toFixed(Math.max(d, 2)); if (full || T.editing !== '#tp-slt') q('#tp-slt').value = slT;
       q('#tp-tph').innerHTML = `<span class="up">+${money(Math.abs(T.tp - r) * sp.pv * qty)}</span>`; q('#tp-slh').innerHTML = `<span class="down">−${money(Math.abs(r - T.sl) * sp.pv * qty)}</span>${T.tpOn && T.slOn ? ` · R:R ${(tpT / (slT || 1)).toFixed(2)}` : ''}`;
     }
+    if (T.type !== 'market') PC.redraw();
     const sb = q('#tp-submit'); sb.className = T.side === 'buy' ? 'buy' : 'sell';
     sb.innerHTML = `${T.side === 'buy' ? 'Buy' : 'Sell'}<small>${qty} ${sym} @ ${T.type === 'market' ? 'MARKET' : f2(T.price, d) + ' ' + T.type.toUpperCase()}${T.tpOn || T.slOn ? ' · bracket' : ''}</small>`;
     const p = A.pos[sym];
@@ -234,22 +237,23 @@ const PAPER = (() => {
   function renderTab() {
     const el = $('#paper-body'); if (!el) return;
     const t = totals(), st = stats(), pct = v => v == null ? '—' : (v * 100).toFixed(1) + '%';
-    $('#pp-stats').innerHTML = [['Equity', `<b class="${t.eq >= A.start ? 'up' : 'down'}">${money(t.eq)}</b>`], ['Balance', money(t.bal)], ['Unrealized', `<span class="${t.unreal >= 0 ? 'up' : 'down'}">${money(t.unreal)}</span>`],
-      ['Realized', `<span class="${A.realized >= 0 ? 'up' : 'down'}">${money(A.realized)}</span>`], ['Return', `<span class="${t.ret >= 0 ? 'up' : 'down'}">${pct(t.ret)}</span>`], ['Commissions', money(A.comm)],
-      ['Closed trades', st.trades], ['Win rate', pct(st.win)], ['Profit factor', st.pf == null ? '—' : st.pf.toFixed(2)], ['Avg win / loss', `${st.avgW == null ? '—' : money(st.avgW)} / ${st.avgL == null ? '—' : money(st.avgL)}`],
-      ['Max drawdown', `<span class="down">${pct(st.mdd)}</span>`], ['Exposure', money(t.expo)]].map(([k, v]) => `<span>${k}</span><b>${v}</b>`).join('');
+    const cl = v => v >= 0 ? 'up' : 'down', sg = v => (v >= 0 ? '+' : '−') + money(Math.abs(v)).replace('−', '');
+    const card = (k, v) => `<div class="pp-c"><small>${k}</small><b>${v}</b></div>`;
+    $('#pp-stats').innerHTML = `<div class="pp-hero"><div class="pp-eq"><small>Equity</small><b class="${t.eq >= A.start ? 'up' : 'down'}">${money(t.eq)}</b><em class="${cl(t.ret)}">${t.ret >= 0 ? '▲' : '▼'} ${pct(Math.abs(t.ret))} since start</em></div>
+      <div class="pp-side">${card('Balance', money(t.bal))}${card('Open P&L', `<span class="${cl(t.unreal)}">${sg(t.unreal)}</span>`)}${card('Realized', `<span class="${cl(A.realized)}">${sg(A.realized)}</span>`)}</div></div>
+      <div class="pp-mini">${card('Closed trades', st.trades)}${card('Win rate', pct(st.win))}${card('Profit factor', st.pf == null ? '—' : st.pf.toFixed(2))}${card('Avg win / loss', `${st.avgW == null ? '—' : money(st.avgW)} <i>/</i> ${st.avgL == null ? '—' : money(st.avgL)}`)}${card('Sharpe (per trade)', st.sharpe == null ? '—' : st.sharpe.toFixed(2))}${card('Max drawdown', `<span class="down">${pct(st.mdd)}</span>`)}${card('Exposure', money(t.expo))}${card('Commissions', money(A.comm))}</div>`;
     const pos = Object.entries(A.pos);
-    $('#pp-pos').innerHTML = '<tr><th>Symbol</th><th>Side</th><th>Qty</th><th>Avg</th><th>Last</th><th>P&L $</th><th>P&L %</th><th></th></tr>' + (pos.length ? pos.map(([s, p]) => {
+    $('#pp-pos').innerHTML = '<tr><th class="l">Symbol</th><th>Side</th><th>Qty</th><th>Avg</th><th>Last</th><th>P&L $</th><th>P&L %</th><th></th></tr>' + (pos.length ? pos.map(([s, p]) => {
       const u = unreal(s), px = PX[s], pc = px ? (px / p.avg - 1) * Math.sign(p.qty) : null;
-      return `<tr><td><a data-open="${s}">${s}</a></td><td class="${p.qty > 0 ? 'up' : 'down'}">${p.qty > 0 ? 'LONG' : 'SHORT'}</td><td>${Math.abs(p.qty)}</td><td>${f2(p.avg, dp(s))}</td><td>${f2(px, dp(s))}</td>
-        <td class="${u >= 0 ? 'up' : 'down'}">${money(u)}</td><td class="${pc >= 0 ? 'up' : 'down'}">${pc == null ? '—' : (pc * 100).toFixed(2) + '%'}</td><td><button class="mini" data-flat="${s}">close</button> <button class="mini" data-rev="${s}">reverse</button></td></tr>`;
-    }).join('') : '<tr><td colspan="8" class="dim">No open positions. Use the ORDER TICKET (right) or right-click the chart.</td></tr>');
-    $('#pp-ord').innerHTML = '<tr><th>#</th><th>Symbol</th><th>Side</th><th>Type</th><th>Qty</th><th>Price</th><th>Dist.</th><th></th></tr>' + (A.orders.length ? A.orders.map(o => {
+      return `<tr><td><a data-open="${s}">${s}</a></td><td><span class="pp-pill ${p.qty > 0 ? 'up' : 'down'}">${p.qty > 0 ? 'LONG' : 'SHORT'}</span></td><td>${Math.abs(p.qty)}</td><td>${f2(p.avg, dp(s))}</td><td>${f2(px, dp(s))}</td>
+        <td class="${u >= 0 ? 'up' : 'down'}">${money(u)}</td><td class="${pc >= 0 ? 'up' : 'down'}">${pc == null ? '—' : (pc * 100).toFixed(2) + '%'}</td><td class="r"><button class="pp-btn" data-flat="${s}">Close</button><button class="pp-btn" data-rev="${s}">Reverse</button></td></tr>`;
+    }).join('') : '<tr><td colspan="8" class="pp-empty">No open positions. Press TRADE at the top, or right-click the chart.</td></tr>');
+    $('#pp-ord').innerHTML = '<tr><th>#</th><th class="l">Symbol</th><th>Side</th><th>Type</th><th>Qty</th><th>Price</th><th>Dist.</th><th></th></tr>' + (A.orders.length ? A.orders.map(o => {
       const px = PX[o.sym], dist = px && o.price ? (o.price / px - 1) * 100 : null;
-      return `<tr><td>${o.id}</td><td><a data-open="${o.sym}">${o.sym}</a></td><td class="${o.side === 'buy' ? 'up' : 'down'}">${o.side.toUpperCase()}</td><td>${o.type.toUpperCase()}${o.tag ? ' · ' + o.tag : ''}</td><td>${o.qty}</td><td>${o.price ? f2(o.price, dp(o.sym)) : 'MKT'}</td><td class="dim">${dist == null ? '' : dist.toFixed(2) + '%'}</td><td><button class="mini" data-cancel="${o.id}">cancel</button></td></tr>`;
-    }).join('') : '<tr><td colspan="8" class="dim">No working orders.</td></tr>');
-    $('#pp-fills').innerHTML = '<tr><th>Time</th><th>Symbol</th><th>Side</th><th>Qty</th><th>Price</th><th>Type</th><th>P&L</th><th>Comm.</th></tr>' + (A.fills.length ? A.fills.slice(0, 200).map(f =>
-      `<tr><td class="dim">${new Date(f.t).toLocaleString('en-GB', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' })}</td><td>${f.sym}</td><td class="${f.side === 'buy' ? 'up' : 'down'}">${f.side.toUpperCase()}</td><td>${f.qty}</td><td>${f2(f.price, dp(f.sym))}</td><td class="dim">${f.type}${f.tag ? ' · ' + f.tag : ''}</td><td class="${f.pnl > 0 ? 'up' : f.pnl < 0 ? 'down' : 'dim'}">${f.pnl ? money(f.pnl) : '—'}</td><td class="dim">${money(f.comm)}</td></tr>`).join('') : '<tr><td colspan="8" class="dim">No fills yet.</td></tr>');
+      return `<tr><td>${o.id}</td><td><a data-open="${o.sym}">${o.sym}</a></td><td><span class="pp-pill ${o.side === 'buy' ? 'up' : 'down'}">${o.side.toUpperCase()}</span></td><td>${o.type.toUpperCase()}${o.tag ? ' · ' + o.tag : ''}</td><td>${o.qty}</td><td>${o.price ? f2(o.price, dp(o.sym)) : 'MKT'}</td><td class="dim">${dist == null ? '' : dist.toFixed(2) + '%'}</td><td><button class="pp-btn" data-cancel="${o.id}">Cancel</button></td></tr>`;
+    }).join('') : '<tr><td colspan="8" class="pp-empty">No working orders.</td></tr>');
+    $('#pp-fills').innerHTML = '<tr><th class="l">Time</th><th class="l">Symbol</th><th>Side</th><th>Qty</th><th>Price</th><th>Type</th><th>P&L</th><th>Comm.</th></tr>' + (A.fills.length ? A.fills.slice(0, 200).map(f =>
+      `<tr><td class="dim">${new Date(f.t).toLocaleString('en-GB', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' })}</td><td>${f.sym}</td><td><span class="pp-pill ${f.side === 'buy' ? 'up' : 'down'}">${f.side.toUpperCase()}</span></td><td>${f.qty}</td><td>${f2(f.price, dp(f.sym))}</td><td class="dim">${f.type}${f.tag ? ' · ' + f.tag : ''}</td><td class="${f.pnl > 0 ? 'up' : f.pnl < 0 ? 'down' : 'dim'}">${f.pnl ? money(f.pnl) : '—'}</td><td class="dim">${money(f.comm)}</td></tr>`).join('') : '<tr><td colspan="8" class="dim">No fills yet.</td></tr>');
     $$('#paper-body [data-flat]').forEach(b => b.onclick = () => flatten(b.dataset.flat));
     $$('#paper-body [data-rev]').forEach(b => b.onclick = () => reverse(b.dataset.rev));
     $$('#paper-body [data-cancel]').forEach(b => b.onclick = () => cancel(+b.dataset.cancel));
@@ -257,7 +261,7 @@ const PAPER = (() => {
     const eq = A.eq.length ? A.eq : [[Date.now(), A.start]];
     QT.lines($('#c-paper'), { x: eq.map(e => new Date(e[0]).toLocaleString('en-GB', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })), series: [
       { name: 'equity', data: eq.map(e => e[1]), color: QT.C.amber, width: 2, fill: QT.C.amber + '22' }, { name: 'start', data: eq.map(() => A.start), color: '#64748b', dash: [4, 3] }] },
-      { title: `Paper account equity · ${money(t.eq)} (${pct(t.ret)})`, xlen: 11 });
+      { title: `Equity curve · ${money(t.eq)}`, xlen: 11 });
   }
   function render() { renderTicket(); if (S.tab === 'paper') renderTab(); PC.redraw(); }
 
@@ -270,6 +274,12 @@ const PAPER = (() => {
       const pl = c.plMode === 'pts' ? `${pts >= 0 ? '+' : ''}${f2(pts, d)} pts` : c.plMode === 'pct' ? `${pts >= 0 ? '+' : ''}${(pts / p.avg * 100).toFixed(2)}%` : (u >= 0 ? '+' : '') + money(u);
       out.push({ id: 'pos', kind: 'position', price: p.avg, color: p.qty > 0 ? '#3b82f6' : '#a855f7', labelColor: u > 0 ? '#16a34a' : u < 0 ? '#dc2626' : '#64748b', labelText: '#fff',
         label: `${p.qty > 0 ? 'LONG' : 'SHORT'} ${Math.abs(p.qty)} @ ${f2(p.avg, d)} · ${pl}`, cancel: true });
+    }
+    if (isOpen() && T.tab === 'order' && T.type !== 'market' && sym === S.sym && T.price) {   // entry / take profit / stop loss preview: drag them
+      const sg = T.side === 'buy' ? 1 : -1, sp = spec(sym), q = getQty(), mny = v => '$' + Math.round(v).toLocaleString('en-US');
+      out.push({ id: 'pv-e', kind: 'order', price: T.price, draggable: true, color: T.side === 'buy' ? '#38bdf8' : '#fb923c', label: `${T.side.toUpperCase()} ${T.type === 'stop' ? 'STP' : 'LMT'} ${q} @ ${f2(T.price, d)}  (drag)` });
+      if (T.tpOn && T.tp) out.push({ id: 'pv-tp', kind: 'order', price: T.tp, draggable: true, color: '#22c55e', label: `TAKE PROFIT +${mny(Math.abs(T.tp - T.price) * sp.pv * q)}  (drag)` });
+      if (T.slOn && T.sl) out.push({ id: 'pv-sl', kind: 'order', price: T.sl, draggable: true, color: '#ef4444', label: `STOP LOSS −${mny(Math.abs(T.price - T.sl) * sp.pv * q)}  (drag)` });
     }
     if (c.showOrders) for (const o of A.orders.filter(o => o.sym === sym && o.price)) out.push({
       id: o.id, kind: 'order', price: o.price, draggable: true, cancel: true,
@@ -304,7 +314,10 @@ const PAPER = (() => {
     PC.setExternal({
       lines: chartLines, menu: chartMenu, lineMenu,
       marks: sym => A.fills.filter(f => f.sym === sym).map(f => ({ t: f.t, p: f.price, side: f.side, qty: f.qty })),
-      onDrag: (id, price) => { if (id === 'pos') return; modify(id, price); },
+      onDrag: (id, price) => {
+        if (id === 'pos') return;
+        if (typeof id === 'string' && id.startsWith('pv-')) { const v = roundTick(price, S.sym); if (id === 'pv-e') { const dt = v - T.price; T.price = v; if (T.tp) T.tp = roundTick(T.tp + dt, S.sym); if (T.sl) T.sl = roundTick(T.sl + dt, S.sym); } else if (id === 'pv-tp') { T.tp = v; T.tpOn = true; } else { T.sl = v; T.slOn = true; } renderPanel(true); PC.redraw(); return; }
+        modify(id, price); },
       onCancel: id => {
         const act = () => { if (id === 'pos') flatten(S.sym); else cancel(id); };
         if (cfg().confirmX === false) return act();
@@ -323,6 +336,82 @@ const PAPER = (() => {
       const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([rows.map(r => r.join(',')).join('\n')], { type: 'text/csv' })); a.download = 'rod-paper-trades.csv'; a.click();
     };
   }
-  return { init, place, cancel, modify, flatten, reverse, reset, feed, renderTab, renderTicket: () => renderTicket(), openPanel, closePanel, togglePanel, beep, totals, get account() { return A; }, PX };
+  // ---------------------------------------------------------------- TRADE button menu (Paper / Rithmic)
+  const fast = () => isOpen() || Object.keys(A.pos).includes(S.sym) || A.orders.some(o => o.sym === S.sym);
+  function acctMenu(anchor) {
+    let m = document.getElementById('acct-menu'); if (m) { m.remove(); return; }
+    m = document.createElement('div'); m.id = 'acct-menu'; m.className = 'acct-menu';
+    const tt = totals();
+    m.innerHTML = `<div class="am-h">Trade with</div>
+      <button class="am-i" data-a="paper"><img src="paper-logo.png" alt=""><span><b>Paper trading</b><small>Practice account · equity ${money(tt.eq)}</small></span><em>ready</em></button>
+      <button class="am-i off" data-a="rithmic"><i class="am-r">R</i><span><b>Rithmic</b><small>Eval or funded account · sign in</small></span><em>beta</em></button>
+      <div class="am-n" hidden></div>`;
+    const r = anchor.getBoundingClientRect(); m.style.top = (r.bottom + 6) + 'px'; m.style.left = Math.max(8, Math.min(r.left, innerWidth - 330)) + 'px';
+    document.body.appendChild(m);
+    const off = e => { if (!m.contains(e.target) && e.target !== anchor && !anchor.contains(e.target)) { m.remove(); document.removeEventListener('mousedown', off, true); } };
+    setTimeout(() => document.addEventListener('mousedown', off, true), 0);
+    m.querySelector('[data-a=paper]').onclick = () => { m.remove(); document.removeEventListener('mousedown', off, true); openPanel(); };
+    m.querySelector('[data-a=rithmic]').onclick = () => { m.remove(); document.removeEventListener('mousedown', off, true); rithmicDialog(); };
+  }
+  // ---------------------------------------------------------------- Rithmic login (evaluation / funded account)
+  async function rithmicDialog() {
+    const esc = t => String(t == null ? '' : t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+    let st = {}; try { st = await api('rithmic_status'); } catch (e) { st = { state: {}, systems: ['Rithmic Paper Trading', 'Rithmic 01', 'Rithmic 04 Colo', 'Rithmic Test'] }; }
+    const S0 = st.state || {}, systems = st.systems || [];
+    let user0 = ''; try { user0 = localStorage.getItem('rod.rt.user') || ''; } catch (e) { }
+    const m = document.createElement('div'); m.className = 'cx-bg rx-bg';
+    const attr = `<div class="rx-attr"><div class="rx-logos"><img src="/rithmic/market-data-white.png" alt="Market Data by Rithmic" height="17"><img src="/rithmic/omne-white.png" alt="Powered by OMNE" height="24"></div>
+      <p>The R | Protocol API&trade; software is Copyright &copy; 2026 by Rithmic, LLC. All rights reserved. Trading Platform by Rithmic&trade; is a trademark of Rithmic, LLC.</p>
+      <p>The OMNE&trade; software is Copyright &copy; 2026 by Omnesys, LLC and Omnesys Technologies, Inc. All rights reserved. Powered by OMNE&trade; is a trademark of Omnesys, LLC and Omnesys Technologies, Inc.</p></div>`;
+    const sysOpts = systems.map(x => `<option>${esc(x)}</option>`).join('') + '<option value="__other">Other (my prop firm gave me a name)</option>';
+    const form = () => `<div class="rx-seg" id="rx-kind"><button data-k="eval" class="on">Evaluation</button><button data-k="funded">Funded</button></div>
+      <label class="rx-l">Username<input id="rx-u" autocomplete="username" spellcheck="false" value="${esc(user0)}" placeholder="your Rithmic username"></label>
+      <label class="rx-l">Password<span class="rx-pw"><input id="rx-p" type="password" autocomplete="current-password" placeholder="your Rithmic password"><button type="button" id="rx-eye" title="Show / hide">👁</button></span></label>
+      <label class="rx-l">System<select id="rx-s">${sysOpts}</select></label>
+      <input id="rx-so" class="rx-so" hidden placeholder="type the system name from your prop firm" spellcheck="false">
+      <label class="rx-rem"><input type="checkbox" id="rx-r" ${user0 ? 'checked' : ''}> Remember my username <small>(never the password)</small></label>
+      <div class="rx-msg" id="rx-msg" hidden></div>
+      <div class="cx-b"><button class="cx-keep" data-c>Cancel</button><button class="cx-ok rx-go" id="rx-go">Connect</button></div>
+      <div class="rx-foot">Your password stays on this computer and goes only to Rithmic. It is never saved.</div>${attr}`;
+    const done = () => `<div class="rx-ok"><i></i><b>Connected to Rithmic</b><span>${esc(S0.user)} · ${esc(S0.system)} · ${S0.kind === 'funded' ? 'Funded' : 'Evaluation'}</span><small>Beta: orders are not enabled yet. Use Paper trading to place trades.</small></div>
+      <div class="cx-b"><button class="cx-keep" data-c>Close</button><button class="cx-ok rx-go" id="rx-out">Disconnect</button></div>${attr}`;
+    m.innerHTML = `<div class="cx-card rx-card" role="dialog" aria-modal="true"><div class="cx-top"><i class="am-r">R</i><div><div class="cx-sym">Connect Rithmic</div><div class="cx-sub">Evaluation or funded account</div></div></div><div id="rx-body">${S0.connected ? done() : form()}</div></div>`;
+    document.body.appendChild(m); const q = s => m.querySelector(s);
+    const end = () => { m.classList.add('out'); setTimeout(() => m.remove(), 140); };
+    m.addEventListener('mousedown', e => { if (e.target === m) end(); }); m.onkeydown = e => { if (e.key === 'Escape') end(); };
+    const wire = () => {
+      q('[data-c]').onclick = end;
+      const out = q('#rx-out'); if (out) { out.onclick = async () => { try { await fetch('/api/rithmic/logout', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }); } catch (e) { } S0.connected = false; rtFooter(false); q('#rx-body').innerHTML = form(); wire(); }; return; }
+      let kind = 'eval';
+      q('#rx-kind').onclick = e => { const b = e.target.closest('[data-k]'); if (!b) return; kind = b.dataset.k; q('#rx-kind').querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)); };
+      q('#rx-eye').onclick = () => { const p = q('#rx-p'); p.type = p.type === 'password' ? 'text' : 'password'; };
+      q('#rx-s').onchange = () => { q('#rx-so').hidden = q('#rx-s').value !== '__other'; if (!q('#rx-so').hidden) q('#rx-so').focus(); };
+      const msg = (t, cls) => { const n = q('#rx-msg'); n.hidden = !t; n.className = 'rx-msg ' + (cls || ''); n.textContent = t || ''; };
+      const go = async () => {
+        const user = q('#rx-u').value.trim(), password = q('#rx-p').value, sv = q('#rx-s').value, system = sv === '__other' ? q('#rx-so').value.trim() : sv;
+        if (!user || !password || !system) { msg('Fill in your username, password and system.', 'err'); return; }
+        const b = q('#rx-go'); b.disabled = true; b.textContent = 'Connecting…'; msg('Connecting to Rithmic…', 'info');
+        try { localStorage.setItem('rod.rt.user', q('#rx-r').checked ? user : ''); } catch (e) { }
+        let r; try { r = await (await fetch('/api/rithmic/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ user, password, system, kind }) })).json(); } catch (e) { r = { ok: false, error: 'Could not reach the app. Try again.' }; }
+        q('#rx-p').value = ''; b.disabled = false; b.textContent = 'Connect';
+        if (r && r.ok) { Object.assign(S0, r.state || {}, { connected: true }); rtFooter(true); q('#rx-body').innerHTML = done(); wire(); } else msg((r && r.error) || 'Could not connect to Rithmic.', 'err');
+      };
+      q('#rx-go').onclick = go; m.querySelectorAll('input').forEach(i => i.onkeydown = e => { if (e.key === 'Enter') go(); });
+      (q('#rx-u').value ? q('#rx-p') : q('#rx-u')).focus();
+    };
+    wire();
+  }
+  // Rithmic attribution strip: shown whenever the app is connected to Rithmic (logos + copyright notices they require)
+  function rtFooter(on) {
+    let f = document.getElementById('rt-attr');
+    if (!on) { if (f) f.remove(); return; }
+    if (f) return;
+    f = document.createElement('div'); f.id = 'rt-attr';
+    f.title = 'The R | Protocol API software is Copyright © 2026 by Rithmic, LLC. All rights reserved. Trading Platform by Rithmic is a trademark of Rithmic, LLC. The OMNE software is Copyright © 2026 by Omnesys, LLC and Omnesys Technologies, Inc. All rights reserved. Powered by OMNE is a trademark of Omnesys, LLC and Omnesys Technologies, Inc.';
+    f.innerHTML = '<img src="/rithmic/market-data-white.png" alt="Market Data by Rithmic" height="11"><img src="/rithmic/omne-small-white.png" alt="Powered by OMNE" height="11"><span>R | Protocol API&trade; &copy; 2026 Rithmic, LLC. All rights reserved. OMNE&trade; &copy; 2026 Omnesys, LLC and Omnesys Technologies, Inc.</span>';
+    document.body.appendChild(f);
+  }
+  setTimeout(() => { try { api('rithmic_status').then(x => rtFooter(!!(x && x.state && x.state.connected))).catch(() => { }); } catch (e) { } }, 2500);
+  return { init, fast, acctMenu, place, cancel, modify, flatten, reverse, reset, feed, renderTab, renderTicket: () => renderTicket(), openPanel, closePanel, togglePanel, beep, totals, get account() { return A; }, PX };
 })();
 window.PAPER = PAPER;

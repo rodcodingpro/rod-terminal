@@ -822,14 +822,14 @@ const PC = (() => {
     }
   }
   function drawMarks(ctx, pw, Y, mainH) {
-    // entry/exit arrows on the exact candle: blue up-arrow = buy (under the candle), red down-arrow = sell (over the candle)
+    // entry/exit arrows on the exact candle (x = candle of the fill second, y = the fill price, so they never move): blue up-arrow = buy (under the candle), red down-arrow = sell (over the candle)
     try {
       const marks = (st.ext.marks && st.ext.marks(st.meta.sym)) || [], D = st.d, tt = D.t, n = tt.length, g = st.g;
       for (const m of marks) {
         const ts = m.t / 1000; if (!n || ts < tt[0] || ts >= tt[n - 1] + (st.meta.ivSec || 60)) continue;
         let lo = 0, hi = n - 1; while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (tt[mid] <= ts) lo = mid; else hi = mid - 1; }
         const x = g.X(lo); if (x < -10 || x > pw + 10) continue;
-        const buy = m.side === 'buy', col = buy ? '#3b82f6' : '#ef4444', yy = buy ? Y(D.l[lo]) + 3 : Y(D.h[lo]) - 3, dir = buy ? 1 : -1, L = 9;
+        const buy = m.side === 'buy', col = buy ? '#3b82f6' : '#ef4444', yy = m.p > 0 ? (buy ? Y(m.p) + 5 : Y(m.p) - 5) : (buy ? Y(D.l[lo]) + 3 : Y(D.h[lo]) - 3), dir = buy ? 1 : -1, L = 9;
         if (yy < 0 || yy > mainH) continue;
         ctx.fillStyle = col; ctx.strokeStyle = '#fff'; ctx.lineWidth = 1; ctx.beginPath();
         ctx.moveTo(x, yy); ctx.lineTo(x - 3.5, yy + dir * 4.5); ctx.lineTo(x - 1.3, yy + dir * 4.5); ctx.lineTo(x - 1.3, yy + dir * L); ctx.lineTo(x + 1.3, yy + dir * L); ctx.lineTo(x + 1.3, yy + dir * 4.5); ctx.lineTo(x + 3.5, yy + dir * 4.5); ctx.closePath(); ctx.fill(); ctx.stroke();
@@ -1125,7 +1125,7 @@ const PC = (() => {
     const prevN = st.d ? st.d.c.length : 0, key = meta.sym + '|' + meta.iv + '|' + meta.period;
     if (st.meta.sym !== meta.sym) { st.drawings = LS.get('qt.draw.' + meta.sym, []); st.sel = null; st.creating = null; st.measure = null; HIST.u = []; HIST.r = []; HIST.last = JSON.stringify(st.drawings); }
     const prevLast = st.d && st.meta.sym === meta.sym ? st.d.c.at(-1) : null;
-    cleanWicks(d, meta); st.d = d; st.meta = meta; reapplyLive(); st.dt = dtMed(); st.ha = heikin(d); checkAlerts(prevLast, d.c.at(-1));
+    cleanWicks(d, meta); noteVol(d); st.d = d; st.meta = meta; reapplyLive(); st.dt = dtMed(); st.ha = heikin(d); checkAlerts(prevLast, d.c.at(-1));
     let v = st.views[key];
     if (!v) { const pw = (st.cv.getBoundingClientRect().width || 1000) - 76; const bars = meta.intraday ? Math.min(d.c.length, 220) : Math.min(d.c.length, 300); v = st.views[key] = { bw: Math.max(1, (pw - 70) / bars), end: d.c.length - 1 + (opt().rightBars ?? 10), ymode: 'auto' }; }
     else if (st.view === v && v.end >= prevN - 1) v.end += d.c.length - prevN;   // was following the live edge
@@ -1141,14 +1141,27 @@ const PC = (() => {
   // a bad print in the free data can make one candle's wick 5% long: cut wicks that are far longer than the body (short time frames only)
   function cleanWicks(d, meta) {
     if (!meta.intraday || !d.o || !d.h || !d.l) return;
-    const n = d.c.length, lim = 0.02, med = a => { const b = a.slice().sort((x, y) => x - y); return b[b.length >> 1]; };
+    const n = d.c.length, med = a => { const b = a.slice().sort((x, y) => x - y); return b[b.length >> 1]; };
+    const rg = []; for (let i = Math.max(0, n - 120); i < n; i++) if (d.c[i] > 0) rg.push((d.h[i] - d.l[i]) / d.c[i]);
+    const tol = Math.min(0.02, Math.max(0.002, 5 * (rg.length ? med(rg) : 0)));   // a wick may be at most ~4x the normal candle range
+    const nrs = []; for (let i = Math.max(1, n - 120); i < n; i++) if (d.c[i] > 0 && d.c[i - 1] > 0) nrs.push(Math.abs(d.c[i] / d.c[i - 1] - 1));
+    nrs.sort((a, b) => a - b); const thr = Math.min(0.004, Math.max(0.0015, 12 * (nrs.length > 14 ? nrs[nrs.length >> 1] : 0.0003)));
+    for (let i = 1; i < n - 1; i++) {   // one bar that jumps away from both neighbours while the neighbours agree with each other = a bad print
+      const a = d.c[i - 1], b = d.c[i], c2 = d.c[i + 1];
+      if (a > 0 && b > 0 && c2 > 0 && Math.abs(b / a - 1) > thr && Math.abs(b / c2 - 1) > thr && Math.abs(a / c2 - 1) < thr / 2) { d.o[i] = d.h[i] = d.l[i] = d.c[i] = a; }
+    }
     for (let i = 0; i < n; i++) {
       const w = d.c.slice(Math.max(0, i - 6), Math.min(n, i + 7)), m = med(w);
       if (!(d.c[i] > 0) || Math.abs(d.c[i] / m - 1) > 0.03) { const f = i > 0 ? d.c[i - 1] : m; d.o[i] = d.h[i] = d.l[i] = d.c[i] = f; continue; }   // whole candle at a wrong price: flat at the previous close
       for (const k of ['o', 'h', 'l']) if (!(d[k][i] > 0) || Math.abs(d[k][i] / m - 1) > 0.03) d[k][i] = d.c[i];
       const hi = Math.max(d.o[i], d.c[i]), lo = Math.min(d.o[i], d.c[i]);
-      if (d.h[i] > hi * (1 + lim)) d.h[i] = hi; if (d.l[i] < lo * (1 - lim)) d.l[i] = lo;
+      if (d.h[i] > hi * (1 + tol)) d.h[i] = hi * (1 + tol); if (d.l[i] < lo * (1 - tol)) d.l[i] = lo * (1 - tol);
     }
+  }
+  // how much this market normally moves from one bar to the next (median of the last 60 bars): the bad-price limits follow it
+  function noteVol(d) {
+    const n = d.c.length, r = []; for (let i = Math.max(1, n - 60); i < n; i++) if (d.c[i] > 0 && d.c[i - 1] > 0) r.push(Math.abs(d.c[i] / d.c[i - 1] - 1));
+    r.sort((a, b) => a - b); st.nr = r.length >= 15 ? r[r.length >> 1] : 0.0003;
   }
   function reapplyLive() {
     const L = st.live, d = st.d; if (!L) return;
@@ -1181,7 +1194,8 @@ const PC = (() => {
     const d = st.d; if (!d || RP.on || !(p > 0) || !d.c.length) return;
     if (st.lastP !== undefined && st.lastP !== p) st.lastMove = Date.now() / 1000;
     const key = st.meta.sym + '|' + st.meta.iv, ref = (st.lastP && st.lastPSym === key) ? st.lastP : d.c[d.c.length - 1];
-    if (ref > 0 && Math.abs(p / ref - 1) > (isDailyIv(st.meta.iv) ? 0.03 : 0.006) && (st.bad = (st.bad || 0) + 1) < 6) return;   // crazy price: ignore it unless it repeats 6 times in a row (a real jump repeats)
+    const lim = isDailyIv(st.meta.iv) ? 0.03 : Math.min(0.006, Math.max(0.0025, 15 * (st.nr || 0.0003)));
+    if (ref > 0 && Math.abs(p / ref - 1) > lim && (st.bad = (st.bad || 0) + 1) < 6) return;   // crazy price: ignore it unless it repeats 6 times in a row (a real jump repeats)
     st.bad = 0;
     st.lastP = p; st.lastPSym = st.meta.sym + '|' + st.meta.iv;
     const r = roll(p); if (r === 'stale') return;

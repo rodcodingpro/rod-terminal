@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import sys
+import time
 import math
 import mimetypes
 import traceback
@@ -20,6 +21,8 @@ from . import signals as SG
 from . import world as W
 from . import board as BD
 from . import surfaces as SF
+from . import rithmic as RT
+from . import range_model as RG
 from . import research as RS
 from .data import WATCHLIST, MarketData
 
@@ -237,6 +240,9 @@ class API:
         out["underlying"] = s; out["demo"] = bool(self.md.demo)
         return out
 
+    def rithmic_status(self, q):
+        return {"ok": True, "state": RT.status(), "systems": RT.SYSTEMS, "lib": RT._lib() is not None}
+
     def mread(self, q):
         """One plain signal from the QQQ or SPY option surfaces (IV, gamma, delta, volume, vanna, volga)."""
         s = q.get("s", ["QQQ"])[0].upper(); s = self.PROXY.get(s, s)
@@ -253,6 +259,73 @@ class API:
             pass
         out = SF.market_read(opt, ch, rank, rv)
         out["underlying"] = s; out["demo"] = bool(self.md.demo)
+        return out
+
+    def sharpe(self, q):
+        """Sharpe ratio = (average return - risk-free rate) / volatility of returns, yearly numbers, from daily closes."""
+        s = q.get("s", ["NQ=F"])[0]
+        rf = float(q.get("rf", ["0"])[0]) / 100.0
+        df = self.md.bars(s, "1d", "5y")
+        if df is None or len(df) < 40 or "Close" not in df.columns:
+            return {"ok": False, "error": "Not enough daily history for this symbol."}
+        c = df["Close"].dropna()
+        r = c.pct_change().dropna()
+        k = 365 if s.upper().endswith("-USD") else 252
+        rows = []
+        for label, n in (("1 month", 21), ("3 months", 63), ("6 months", 126), ("1 year", 252), ("3 years", 756)):
+            if len(r) < max(15, int(n * 0.9)):
+                continue
+            x = r.tail(n)
+            mu, sd = float(x.mean()) * k, float(x.std(ddof=1)) * math.sqrt(k)
+            rows.append({"label": label, "days": int(len(x)), "ret": mu, "vol": sd, "total": float((1 + x).prod() - 1),
+                         "sharpe": (mu - rf) / sd if sd > 0 else None})
+        return {"ok": True, "symbol": s, "rf": rf, "periods_per_year": k, "rows": rows, "as_of": str(c.index[-1])[:10]}
+
+    def exprange(self, q):
+        """Expected high-low range of the next session: day + week + month + implied vol (VXN / VIX)."""
+        s = q.get("s", ["NQ=F"])[0]
+        c = getattr(self, "_rng_cache", None)
+        if c is None:
+            c = self._rng_cache = {}
+        hit = c.get(s)
+        if hit and time.time() - hit[0] < 600:
+            return hit[1]
+        df = self.md.bars(s, "1d", "10y")
+        vsym = SG.VOL_FOR.get(s, "^VIX")
+        try:
+            vol = self.md.closes([vsym], "10y").iloc[:, 0]
+        except Exception:
+            vol = None
+        out = RG.expected_range(df, vol, SG.VOL_NAME.get(vsym, "VIX"))
+        out["symbol"] = s
+        out["demo"] = bool(self.md.demo)
+        c[s] = (time.time(), out)
+        return out
+
+    def volvol(self, q):
+        """Volatility of volatility: how fast VIX and VXN themselves move (VVIX from CBOE, VXN one computed from its own changes)."""
+        out = {"ok": True}
+        for key, sym in (("vix", "^VIX"), ("vxn", "^VXN")):
+            try:
+                c = self.md.closes([sym], "2y").iloc[:, 0].dropna()
+                lr = np.log(c).diff().dropna()
+                rv = (lr.rolling(20).std() * math.sqrt(252) * 100).dropna()
+                out[key] = {"level": float(c.iloc[-1]), "volvol": float(rv.iloc[-1]), "rank": float((rv.tail(252).iloc[:-1] < rv.iloc[-1]).mean()),
+                            "source": "computed from the last 20 days of changes"}
+            except Exception as e:
+                out[key] = {"error": str(e)}
+        try:
+            vv = float(self.md.quote("^VVIX", book=False)["last"])
+            if vv > 0 and "error" not in out["vix"]:
+                out["vix"]["volvol"] = vv
+                out["vix"]["source"] = "CBOE VVIX"
+                try:
+                    h = self.md.closes(["^VVIX"], "1y").iloc[:, 0].dropna()
+                    out["vix"]["rank"] = float((h.iloc[:-1] < h.iloc[-1]).mean())
+                except Exception:
+                    pass
+        except Exception:
+            pass
         return out
 
     def surf_px(self, q):
@@ -435,6 +508,16 @@ def make_handler(api: API, auth=None, store=None):
                     return self._send(200, b'{"ok":true}')
                 except Exception:
                     return self._send(400, b'{"error":"could not save"}')
+            if u.path in ("/api/rithmic/login", "/api/rithmic/logout"):
+                if not self._authed():
+                    return self._send(401, b'{"error":"login"}')
+                try:
+                    n = min(int(self.headers.get("Content-Length", 0)), 4000)
+                    b = json.loads(self.rfile.read(n) or b"{}")
+                    out = RT.logout() if u.path.endswith("logout") else RT.login(b.get("user"), b.get("password"), b.get("system"), b.get("kind"))
+                except Exception:
+                    out = {"ok": False, "error": "Could not connect to Rithmic."}
+                return self._send(200, json.dumps(out).encode())
             if auth is None or not u.path.startswith("/api/auth/"):
                 return self._send(404, b'{"error":"unknown endpoint"}')
             act = u.path[10:]

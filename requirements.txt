@@ -5,3 +5,4 @@ scipy>=1.10
 # optional, for real Level-2 DOM from Interactive Brokers:
 # ib_async>=1.0
 # desktop app (python app.py): pywebview>=5.0
+# optional, Rithmic sign-in (beta, needs testing with a real eval/funded account): async-rithmic

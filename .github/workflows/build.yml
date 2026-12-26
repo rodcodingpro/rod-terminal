@@ -49,13 +49,24 @@ jobs:
         with: { tag_name: app-latest, files: RodTerminal-Linux.tar.gz }
   mac:
     needs: windows
-    runs-on: macos-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: macos-latest, name: RodTerminal-Mac.zip }          # Apple chips: M1, M2, M3, M4
+          - { os: macos-15-intel, name: RodTerminal-Mac-Intel.zip }  # older Intel Macs
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: { python-version: '3.12', cache: pip, cache-dependency-path: requirements.txt }
       - run: pip install -r requirements.txt pyinstaller
       - run: python -m PyInstaller $PYI --name RodTerminal --add-data "web:web" --add-data "assets:assets" run.py
-      - run: cd dist && zip -qr ../RodTerminal-Mac.zip RodTerminal
+      - name: Mac helper (removes the macOS download block and opens the app)
+        run: |
+          printf '#!/bin/bash\ncd "$(dirname "$0")/RodTerminal"\nxattr -cr . 2>/dev/null\nchmod +x RodTerminal\n./RodTerminal\n' > dist/Open-Rod-Terminal.command
+          chmod +x dist/Open-Rod-Terminal.command
+          printf 'MAC: 1) unzip. 2) Open Terminal and type:  xattr -cr ~/Downloads/RodTerminal*  then open the file Open-Rod-Terminal.command (right-click > Open the first time).\nThe app opens in your browser.\n' > dist/READ-ME-MAC.txt
+      - run: cd dist && zip -qr ../${{ matrix.name }} RodTerminal Open-Rod-Terminal.command READ-ME-MAC.txt
       - uses: softprops/action-gh-release@v2
-        with: { tag_name: app-latest, files: RodTerminal-Mac.zip }
+        with: { tag_name: app-latest, files: "${{ matrix.name }}" }
