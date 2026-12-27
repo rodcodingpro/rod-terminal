@@ -8,6 +8,13 @@ const PV = { 'NQ=F': 20, 'MNQ=F': 2, 'ES=F': 50, 'MES=F': 5, 'YM=F': 5, 'RTY=F':
 const dec = s => s.includes('=X') ? (s.includes('JPY') ? 3 : 5) : 2;          // forex: 5 decimals (JPY pairs 3)
 const px = (s, v) => { if (v == null || !isFinite(v)) return '—'; if (s && s.includes('=X')) return v.toFixed(dec(s)); if (s && s.endsWith('-USD') && Math.abs(v) < 10) return v.toFixed(Math.abs(v) < 1 ? 5 : 4); return fmt(v); };
 
+let _fails = 0;
+function dataOk(ok) {          // red banner when the data source stops answering
+  _fails = ok ? 0 : _fails + 1;
+  let b = document.getElementById('stale-bar');
+  if (!b && !ok) { b = document.createElement('div'); b.id = 'stale-bar'; b.textContent = 'DATA NOT UPDATING — the data source (Yahoo) is not answering. Numbers on screen may be old.'; document.body.appendChild(b); }
+  if (b) b.style.display = _fails >= 3 ? 'block' : 'none';
+}
 const _inflight = {};
 function api(path) {            // same request already running -> share it (no pile-up on a slow connection)
   if (_inflight[path]) return _inflight[path];
@@ -18,8 +25,9 @@ function api(path) {            // same request already running -> share it (no 
     if (r.ok && window.BOOT) BOOT.mark('srv');
     if (r.status === 401 && AUTH.me) { location.reload(); }
     if (!r.ok || j.error) throw new Error(j.error || r.status);
+    dataOk(true);
     return j;
-  })().finally(() => { clearTimeout(to); delete _inflight[path]; });
+  })().catch(e => { if (!/^(DEMO|401)/.test(String(e.message))) dataOk(false); throw e; }).finally(() => { clearTimeout(to); delete _inflight[path]; });
   return _inflight[path] = p;
 }
 const isDaily = iv => /(d|wk|mo)$/.test(iv);

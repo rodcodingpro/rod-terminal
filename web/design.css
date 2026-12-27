@@ -968,3 +968,4 @@ body.pop-drag *{cursor:grabbing!important}
 .chx-card,.chx-k,.mc-meters,.mc-facts,#port-root .lb-card,.vd-c,.tile,.reading{background:#111;border:1px solid #262626;border-radius:10px}
 .chx-card,.mc-meters,#port-root .lb-card{padding:14px 16px}
 .chx-card h3,.chx-h h3,.mc-rh b,#port-root .px-sec h2,.vd-c>b{font:700 15px var(--ui);color:#e5e5e5;margin:0}
+#stale-bar{display:none;position:fixed;left:50%;top:8px;transform:translateX(-50%);z-index:9999;background:#3a1215;border:1px solid #ff5a5f;color:#ffb4b6;padding:7px 16px;border-radius:10px;font:600 12px var(--ui);box-shadow:0 4px 18px #0008}
