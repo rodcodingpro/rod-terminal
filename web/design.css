@@ -981,10 +981,12 @@ body.pop-drag *{cursor:grabbing!important}
 #splash:before{content:"";position:absolute;inset:0;z-index:1;pointer-events:none;background:radial-gradient(ellipse at 50% 46%,rgba(0,0,0,.62),rgba(0,0,0,.18) 48%,rgba(0,0,0,0) 72%)}
 #sp-fx{position:absolute;inset:0;z-index:2;pointer-events:none}
 #splash .sp-stage{--S:auto;position:relative;z-index:3;width:min(560px,78vw);height:auto;transform:none;margin:-9vh 0 0;display:flex;flex-direction:column;align-items:center}
-#splash .sp-name{width:100%;height:auto;overflow:visible}
+#splash .sp-name{position:relative;width:100%;aspect-ratio:520/230}
 #splash .sp-name path{stroke:#fff}
-.sl{transform-box:fill-box;transform-origin:center;animation:slF 9s ease-in-out infinite}
-.sl.l2{animation-duration:11s;animation-delay:-3s}.sl.l3{animation-duration:10s;animation-delay:-6s}
+/* each letter is its own layer: the rough edge is drawn once and only the layer moves */
+#splash .sl{position:absolute;inset:0;width:100%;height:100%;overflow:visible;transform-origin:13% 47%;will-change:transform;animation:slF 9s ease-in-out infinite}
+#splash .sl.l2{animation-duration:11s;animation-delay:-3s}#splash .sl.l3{animation-duration:10s;animation-delay:-6s}
+#splash .sl.l2{transform-origin:46% 47%}#splash .sl.l3{transform-origin:82% 47%}
 @keyframes slF{0%,100%{transform:translate(0,0) rotate(0)}33%{transform:translate(2px,-5px) rotate(1deg)}66%{transform:translate(-2px,3px) rotate(-1deg)}}
 .sp-term{margin-top:6px;font:600 clamp(11px,1.7vw,15px) var(--mono,monospace);letter-spacing:.9em;padding-left:.9em;color:#cfd3d9}
 #splash .sp-load{background:rgba(0,0,0,.5);border:1px solid #2b2b2b;z-index:4;box-shadow:0 18px 50px rgba(0,0,0,.6)}
@@ -997,7 +999,7 @@ body.pop-drag *{cursor:grabbing!important}
 /* ===== Clean black & white upgrade: calmer, bigger click targets, hover turns white ===== */
 :root{--accent:#f2f2f2;--accent-bg:rgba(255,255,255,.07);--text:#ededed}
 button,.mini,.tab,.cbtn,.chip,[data-ws],.intervals button,#watch tr{transition:background .15s,color .15s,border-color .15s,transform .12s}
-button:hover:not(.on):not(.acc),.mini:hover,.tab:hover,.cbtn:hover:not(.on):not(.acc){color:#fff;border-color:#4a4a4a;background:#1c1c1c}
+button:hover:not(.on):not(.acc),.mini:hover,.cbtn:hover:not(.on):not(.acc){color:#fff;border-color:#4a4a4a;background:#1c1c1c}
 button:active{transform:translateY(1px)}
 button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid #fff;outline-offset:1px}
 #watch tr:hover td{background:#141414;color:#fff}
@@ -1008,7 +1010,7 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid 
 #topbar .wsw{background:transparent;border:0;gap:2px;padding:0}
 #topbar .wsw button{background:transparent!important;border:0!important;border-radius:0;color:#8a8a8a;height:62px;padding:0 14px;display:inline-flex;align-items:center;gap:8px;letter-spacing:.12em;font-weight:600;font-size:11.5px;border-bottom:2px solid transparent!important;box-shadow:none}
 #topbar .wsw button:hover{color:#fff}
-#topbar .wsw button.on{color:#fff;border-bottom:2px solid #fff!important}
+#topbar .wsw button.on{color:#fff}
 #topbar .wsw #ws-add{padding:0 12px;font-size:16px}
 #topbar .cmd{background:#0a0a0a;border:1px solid #262626;border-radius:10px;height:38px;min-width:150px}
 #topbar .cmd:focus-within{border-color:#fff}
@@ -1048,7 +1050,7 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid 
 :root{--bg:#000;--panel:#000;--panel2:#050505;--head:#000;--input:#0a0a0a;--btn:#0a0a0a;--row:#000;--hover:#111;--line:#1c1c1c;--line2:#2a2a2a;--text:#b5b5b5;--dim:#707070}
 body,#app,main,.panel,.card,.pane,#watch,.insights,.cx,[class*="panel"]{background-color:#000}
 .dim,.small,label,th,summary,button,a,.tab,[data-ws],.chip,.mini,.cbtn,li,.tf-i,.sec-h,h3,h4,.kpi-l{transition:color .15s}
-.dim:hover,.small:hover,label:hover,th:hover,summary:hover,button:hover,a:hover,.tab:hover,[data-ws]:hover,.chip:hover,.mini:hover,.cbtn:hover,li:hover>span,.tf-i:hover,#watch tr:hover .wl-nm,#watch tr:hover .wl-nm *,#watch tr:hover .wl-sub{color:#fff}
+.dim:hover,.small:hover,label:hover,th:hover,summary:hover,button:hover,a:hover,[data-ws]:hover,.chip:hover,.mini:hover,.cbtn:hover,li:hover>span,.tf-i:hover,#watch tr:hover .wl-nm,#watch tr:hover .wl-nm *,#watch tr:hover .wl-sub{color:#fff}
 
 /* ===== HOME page ===== */
 #btn-home{height:36px;width:40px;padding:0;display:inline-flex;align-items:center;justify-content:center;border-radius:10px;border:1px solid #2a2a2a;background:#0a0a0a;color:#cfcfcf;margin-right:2px}

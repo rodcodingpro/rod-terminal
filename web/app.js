@@ -579,4 +579,8 @@ window.addEventListener('keydown', e => { if (e.key === 'Escape' && document.bod
 (() => { let dt = 0; document.addEventListener('change', e => { const bar = e.target.closest && e.target.closest('.lb-bar'); if (!bar) return; if (!['mc', 'var', 'qa', 'port'].includes(S.tab)) return; const go = bar.querySelector('.lb-go'); if (!go) return; clearTimeout(dt); dt = setTimeout(() => go.click(), 500); }); })();
 
 // data only: hide long teaching notes (errors and warnings stay)
-setInterval(() => { document.querySelectorAll('.note:not(.warn),.chx-note,.vd-note,.sx-note,.sg-how').forEach(e => { if (!e.classList.contains('expl') && e.textContent.length > 110 && !/error|unavailable|not available|No gamma|No valid/i.test(e.textContent)) e.classList.add('expl'); }); }, 1500);
+// Long explanations stay hidden. A page that redraws itself adds them again, so they are hidden before they are painted (no flash).
+const NOTES = '.note:not(.warn),.chx-note,.vd-note,.sx-note,.sg-how';
+const hideNote = e => { if (!e.classList.contains('expl') && e.textContent.length > 110 && !/error|unavailable|not available|No gamma|No valid/i.test(e.textContent)) e.classList.add('expl'); };
+new MutationObserver(list => { for (const m of list) { const box = m.target.closest && m.target.closest(NOTES); if (box) hideNote(box); for (const n of m.addedNodes) if (n.nodeType === 1) { if (n.matches(NOTES)) hideNote(n); if (n.firstElementChild) n.querySelectorAll(NOTES).forEach(hideNote); } } }).observe(document.body, { childList: true, subtree: true });
+setInterval(() => document.querySelectorAll(NOTES).forEach(hideNote), 1500);

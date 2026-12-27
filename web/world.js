@@ -33,7 +33,7 @@ const WORLD = (() => {
   const cfg = () => (window.SETTINGS ? SETTINGS.get() : {});
 
   // ------------------------------------------------------------------ state
-  let spinAcc = 0, lastSpin = 0, root, stage, cv, ctx, glOk = false, VT = 0, flows = [], chain = [], sr = 0, sg = 0, sb = 0, built = false, active = false, raf = 0, lastT = 0;
+  let root, stage, cv, ctx, glOk = false, VT = 0, flows = [], chain = [], sr = 0, sg = 0, sb = 0, built = false, active = false, raf = 0, lastT = 0;
   const cam = { lat: 25 * RAD, lon: -30 * RAD, z: 1 };
   const tgt = { z: 1 };
   let fly = null, drag = null, vel = { x: 0, y: 0 }, lastInteract = 0, dirty = true, cIdx = -1, hoverC = -1, size = { w: 0, h: 0, dpr: 1 };
@@ -335,7 +335,7 @@ const WORLD = (() => {
       if (Math.abs(tgt.z - cam.z) > .0005) { cam.z += (tgt.z - cam.z) * (1 - Math.exp(-dt * 7)); dirty = true; }
       if (!drag) {
         if (Math.abs(vel.x) + Math.abs(vel.y) > 1e-5) { cam.lon += vel.x; cam.lat = clamp(cam.lat + vel.y, -1.45, 1.45); vel.x *= .93; vel.y *= .93; dirty = true; }
-        else if (c.wRot > 0 && cIdx < 0 && !(sel && c.wTour) && (t - lastInteract > 2500)) { spinAcc += c.wRot * 1.4 * RAD * dt; if (t - lastSpin > 45) { cam.lon += spinAcc; spinAcc = 0; lastSpin = t; dirty = true; } }
+        else if (c.wRot > 0 && cIdx < 0 && !(sel && c.wTour) && (t - lastInteract > 2500)) { cam.lon += c.wRot * 1.4 * RAD * dt; dirty = true; }
       }
     }
     basis();
