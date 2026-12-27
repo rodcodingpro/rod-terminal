@@ -277,9 +277,9 @@ const SFX = (() => {
     const out = [], O = opt(), P = st.D.px || {};
     if (O) {
       const t = O.term || [], inv = t.length > 1 && t[0].atm_iv > t[t.length - 1].atm_iv * 1.02;
-      out.push(inv ? ['TERM', 'inverted: short-term fear', 'bear'] : ['TERM', 'normal (contango): calm', 'bull']);
-      if (O.rr5 != null) out.push(['SKEW', O.rr5 < -4 ? 'puts expensive: hedging demand' : O.rr5 > -1 ? 'flat skew: little fear' : 'normal put skew', O.rr5 < -4 ? 'bear' : O.rr5 > -1 ? 'warn' : 'neutral']);
-      if (O.net_gex) out.push(['GEX', O.net_gex > 0 ? 'positive: dealers dampen moves' : 'negative: dealers amplify moves', O.net_gex > 0 ? 'bull' : 'bear']);
+      const tn = t.length > 1 ? ` · front ${pct(t[0].atm_iv * 100)}, back ${pct(t[t.length - 1].atm_iv * 100)}` : ''; out.push(inv ? ['TERM', 'inverted: short-term fear' + tn, 'bear'] : ['TERM', 'normal (contango): calm' + tn, 'bull']);
+      if (O.rr5 != null) out.push(['SKEW', (O.rr5 < -4 ? 'puts expensive: hedging demand' : O.rr5 > -1 ? 'flat skew: little fear' : 'normal put skew') + ` · 5% risk reversal ${f1(O.rr5)} vol pts`, O.rr5 < -4 ? 'bear' : O.rr5 > -1 ? 'warn' : 'neutral']);
+      if (O.net_gex) out.push(['GEX', (O.net_gex > 0 ? 'positive: dealers dampen moves' : 'negative: dealers amplify moves') + ` · ${money(O.net_gex)} per 1% move`, O.net_gex > 0 ? 'bull' : 'bear']);
       const fl = flipStrike(O); if (fl) out.push(['FLIP', `gamma flip near ${fmt(fl, 0)} (${((fl / O.spot - 1) * 100).toFixed(1)}% from spot)`, 'neutral']);
       if (O.atm_iv && P.cone && P.cone.rv) { const rv = P.cone.rv.vol, iv = O.atm_iv; out.push(['VOL PREMIUM', iv > rv * 1.1 ? `IV ${(iv * 100).toFixed(0)}% > RV ${(rv * 100).toFixed(0)}%: options rich (selling vol favoured)` : iv < rv * .92 ? `IV ${(iv * 100).toFixed(0)}% < RV ${(rv * 100).toFixed(0)}%: options cheap` : 'IV close to RV: fair', iv > rv * 1.1 ? 'warn' : 'neutral']); }
     }
@@ -292,8 +292,23 @@ const SFX = (() => {
     const g = O.grids.gex; if (!g) return null; const K = O.strikes, prof = K.map((_, i) => g.reduce((a, r) => a + (nn(r[i]) ? r[i] : 0), 0)); let cum = 0, best = null, bd = 1e18;
     const c = []; prof.forEach(v => { cum += v; c.push(cum); }); for (let i = 1; i < c.length; i++) if (c[i - 1] * c[i] < 0) { const k = K[i - 1] + (K[i] - K[i - 1]) * (0 - c[i - 1]) / (c[i] - c[i - 1]), d = Math.abs(k - O.spot); if (d < bd) { bd = d; best = k; } } return best;
   }
+
+  // real numbers for any option surface: values at spot -10% / -5% / ATM / +5% / +10% for the first expiries, plus min and max
+  function optNumbers(c, O) {
+    const g = O.grids[c.id]; if (!g || !g.length) return null; const zf = spec && spec.zf || f2, K = O.strikes, S = O.spot, cols = [-10, -5, 0, 5, 10];
+    const near = pc => { const tg = S * (1 + pc / 100); let b = 0, bd = 1e18; K.forEach((k, i) => { const d = Math.abs(k - tg); if (d < bd) { bd = d; b = i; } }); return b; };
+    const ci = cols.map(near); let mx = -1e18, mn = 1e18, mxp = null, mnp = null;
+    g.forEach((r, j) => r.forEach((v, i) => { if (!nn(v)) return; if (v > mx) { mx = v; mxp = [i, j]; } if (v < mn) { mn = v; mnp = [i, j]; } }));
+    const lab = (p) => p ? `${fmt(K[p[0]], 0)} · ${sh(O.expiries[p[1]])}` : '-';
+    const rows = Math.min(g.length, 5), head = cols.map(x => x === 0 ? 'ATM' : (x > 0 ? '+' : '') + x + '%');
+    let h = `<div class="sx-sec">REAL NUMBERS (spot ${fmt(S, 2)})</div><table class="sx-nt"><tr><th>expiry</th>${head.map(x => `<th>${x}</th>`).join('')}</tr>`;
+    for (let j = 0; j < rows; j++) h += `<tr><td>${esc(sh(O.expiries[j]))} <small>${Math.max(1, Math.round(O.T[j] * 365))}d</small></td>${ci.map(i => `<td>${nn(g[j][i]) ? esc(zf(g[j][i])) : '-'}</td>`).join('')}</tr>`;
+    h += '</table>';
+    const ex = [['highest', nn(mx) && mxp ? zf(mx) + ' at ' + lab(mxp) : '-'], ['lowest', nn(mn) && mnp ? zf(mn) + ' at ' + lab(mnp) : '-']];
+    return { html: h, rows: ex };
+  }
   function readPanel(c) {
-    const el2 = $('#sx-read'), sig = allSignals(), O = opt(), P = st.D.px || {}; let rows = [], bullets = [];
+    const el2 = $('#sx-read'), sig = allSignals(), O = opt(), P = st.D.px || {}; let rows = [], bullets = [], numHtml = '';
     const zf = spec && spec.zf || f2;
     if (c.id === 'iv' && O) { const t = O.term || []; rows = [['spot', fmt(O.spot, 2)], ['front ATM IV', t[0] ? pct(t[0].atm_iv * 100) : '-'], ['back ATM IV', t.length ? pct(t[t.length - 1].atm_iv * 100) : '-'], ['5% risk reversal', O.rr5 != null ? f1(O.rr5) + ' vol pts' : '-']]; bullets = ['Left side higher than right = traders pay more for downside protection (normal for stocks and indices).', 'Front higher than back = fear right now (inverted).']; (O.fwd || []).slice(0, 4).forEach(f => rows.push([`fwd vol ${sh(f.from)}->${sh(f.to)}`, f.fwd_iv ? pct(f.fwd_iv * 100) : '-'])); }
     else if (c.id === 'gex' && O) { const fl = flipStrike(O); rows = [['net GEX (all expiries)', money(O.net_gex)], ['flip strike', fl ? fmt(fl, 0) : '-'], ['spot', fmt(O.spot, 2)]]; bullets = ['Green ridge = strikes where dealers hold long gamma: price tends to be pinned there.', 'Red = dealers short gamma: moves are pushed further.', 'GEX is an estimate: it assumes customers are long calls and long puts and dealers take the other side.']; }
@@ -303,9 +318,10 @@ const SFX = (() => {
     else if ((c.id === 'corr' || c.id === 'corr_r') && P.corr && P.corr.ok) { const C = P.corr, m = C.mats[st.win] || C.mats['60']; const rr = m[0].map((v, i) => [C.labels[i], v]).slice(1).filter(r => nn(r[1])).sort((a, b) => b[1] - a[1]); rows = rr.map(r => [r[0], f2(r[1])]); bullets = [`Correlation with ${C.labels[0]} (${st.win}d). Near +1 = moves together, near -1 = hedge.`]; }
     else if (c.id.startsWith('cone') && P.cone && P.cone.ok) { const k = c.id === 'cone_iv' ? 'iv' : 'rv', q = P.cone[k]; if (q) { const S0 = P.cone.spot; rows = [['spot', fmt(S0, 2)], ['vol used', pct(q.vol * 100)]]; for (const d of [1, 5, 10, 20]) { const hi = q.q['0.84'][d - 1], lo = q.q['0.16'][d - 1]; rows.push([`${d}d 68% range`, `${fmt(lo, 0)} to ${fmt(hi, 0)} (±${((hi - lo) / 2 / S0 * 100).toFixed(1)}%)`]); } bullets = [`Vol source: ${P.iv_src || ''}. About 68% of outcomes fall inside the 1-sigma range.`]; } }
     else if (spec) bullets = [c.d];
+    if (O && O.grids && O.grids[c.id]) { const N = optNumbers(c, O); if (N) { numHtml = N.html; rows = rows.concat(N.rows); } }
     const gl = grid ? `<div class="sx-sec">THIS SURFACE</div><div class="sx-d">${esc(c.d)}</div>` : '';
     el2.innerHTML = `<div class="sx-sec">SURFACE READINGS</div><div class="sx-sg">${sig.length ? sig.map(s => `<div class="sx-s ${s[2]}"><b>${esc(s[0])}</b><span>${esc(s[1])}</span></div>`).join('') : '<div class="dim small">no data yet</div>'}</div>` +
-      gl + (rows.length ? `<table class="sx-t">${rows.map(r => `<tr><td>${esc(r[0])}</td><td>${esc(r[1])}</td></tr>`).join('')}</table>` : '') + (bullets.length && c.id !== undefined && bullets[0] !== c.d ? `<ul class="sx-ul">${bullets.map(b => `<li>${esc(b)}</li>`).join('')}</ul>` : '') +
+      gl + numHtml + (rows.length ? `<table class="sx-t">${rows.map(r => `<tr><td>${esc(r[0])}</td><td>${esc(r[1])}</td></tr>`).join('')}</table>` : '') + (bullets.length && c.id !== undefined && bullets[0] !== c.d ? `<ul class="sx-ul">${bullets.map(b => `<li>${esc(b)}</li>`).join('')}</ul>` : '') +
       `<div class="sx-warn">Model estimates from public data (Yahoo / demo). Not advice.</div>`;
   }
   function init() { TABS.surfx = open; }

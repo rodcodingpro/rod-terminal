@@ -883,3 +883,10 @@ body.pop-drag *{cursor:grabbing!important}
 @media(max-width:1100px){.chx-row{grid-template-columns:1fr}.chx-k5{grid-template-columns:repeat(2,1fr)}}
 .chx-card table.chain tr:nth-child(2) th{top:29px}
 .chx-card table.chain tr.grp th{height:29px;box-sizing:border-box}
+/* Surfaces: real-number table */
+.sx-nt{width:100%;border-collapse:collapse;margin:6px 0 10px;font:600 11.5px var(--mono,ui-monospace,monospace)}
+.sx-nt th{font:600 10px var(--ui);letter-spacing:.08em;color:var(--dim);text-align:right;padding:5px 4px;border-bottom:1px solid var(--line)}
+.sx-nt th:first-child,.sx-nt td:first-child{text-align:left;font-family:var(--ui)}
+.sx-nt td{padding:6px 4px;text-align:right;border-bottom:1px solid var(--line);color:var(--text)}
+.sx-nt td small{color:var(--dim);font-weight:400;margin-left:4px}
+.sx-s span{line-height:1.45}
