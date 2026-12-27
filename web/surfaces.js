@@ -11,6 +11,7 @@ const SFX = (() => {
   // ------------------------------------------------------------ colour maps
   const hex = h => [parseInt(h.slice(1, 3), 16) / 255, parseInt(h.slice(3, 5), 16) / 255, parseInt(h.slice(5, 7), 16) / 255];
   const MAPS = {
+    calm: ['#0b1220', '#1b3a5c', '#2f6f8f', '#5fa8a3', '#a8d5b8', '#f1efe0'],
     turbo: ['#30123b', '#4662d7', '#36aaf9', '#1ae4b6', '#72fe5e', '#c7ef34', '#faba39', '#f66b19', '#c82803', '#7a0403'],
     viridis: ['#440154', '#414487', '#2a788e', '#22a884', '#7ad151', '#fde725'],
     inferno: ['#000004', '#420a68', '#932667', '#dd513a', '#fca50a', '#fcffa4'],
@@ -19,7 +20,7 @@ const SFX = (() => {
     coolwarm: ['#3b6cff', '#2a3f8f', '#10161f', '#8f4a1a', '#ff8a1f'],
     fire: ['#10090a', '#5b1a1a', '#b3341d', '#ee8a1f', '#fff1a8'],
   };
-  const MAPN = { turbo: 'Rainbow', viridis: 'Viridis', inferno: 'Inferno', ice: 'Ice', redgreen: 'Red / green', coolwarm: 'Blue / orange', fire: 'Fire' };
+  const MAPN = { calm: 'Calm (default)', turbo: 'Rainbow', viridis: 'Viridis', inferno: 'Inferno', ice: 'Ice', redgreen: 'Red / green', coolwarm: 'Blue / orange', fire: 'Fire' };
   const cmap = n => { const st = (MAPS[n] || MAPS.turbo).map(hex); return t => { t = Math.max(0, Math.min(1, t)); const x = t * (st.length - 1), i = Math.min(st.length - 2, Math.floor(x)), f = x - i, a = st[i], b = st[i + 1]; return [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f, a[2] + (b[2] - a[2]) * f]; }; };
 
   // ------------------------------------------------------------ surface catalogue
@@ -118,7 +119,7 @@ const SFX = (() => {
     const c = CAT.find(x => x.id === st.cur) || CAT[0]; spec = c.get(st.D, st);
     $$('#sx-nav button').forEach(b => { const cc = CAT.find(x => x.id === b.dataset.id); b.classList.toggle('on', b.dataset.id === st.cur); b.classList.toggle('off', !cc.get(st.D, st)); });
     $('.sx-win').style.display = c.win ? '' : 'none';
-    const cm = st.cmUser || (c.div ? 'redgreen' : 'turbo'); $('#sx-cm').value = cm; st.cm = cm;
+    const cm = st.cmUser || (c.div ? 'redgreen' : 'calm'); $('#sx-cm').value = cm; st.cm = cm;
     const demo = (st.D.opt && st.D.opt.demo) || (st.D.px && st.D.px.demo);
     $('#sx-note').innerHTML = (st.D.opt && st.D.opt.ok ? `options from <b>${esc(st.D.opt.underlying)}</b>` : 'no option data') + (demo ? ' &middot; <b class="amber">DEMO data</b>' : '');
     if (!spec) { grid = null; showEmpty(c); readPanel(c); return; }
@@ -161,7 +162,7 @@ const SFX = (() => {
   // ------------------------------------------------------------ 3D scene
   function ensureThree() {
     if (three) return; const W = () => gl.parentElement.clientWidth, H = () => gl.parentElement.clientHeight;
-    const renderer = new THREE.WebGLRenderer({ canvas: gl, antialias: true, alpha: false }); renderer.setClearColor(0x070b12, 1); renderer.outputColorSpace = THREE.LinearSRGBColorSpace; renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
+    const renderer = new THREE.WebGLRenderer({ canvas: gl, antialias: true, alpha: false }); renderer.setClearColor(0x000000, 1); renderer.outputColorSpace = THREE.LinearSRGBColorSpace; renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
     const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(38, 1, .05, 100);
     scene.add(new THREE.AmbientLight(0xffffff, .78)); const dl = new THREE.DirectionalLight(0xffffff, .55); dl.position.set(-2, 4, 3); scene.add(dl);
     const rig = { az: -.62, el: .6, dist: 4.3, tx: 0, ty: .35, tz: 0 }, T = { renderer, scene, cam, rig, group: new THREE.Group(), auto: st.auto, zs: st.zs, mesh: null, hpt: null, dirty: true, running: false, base: { x: 2, z: 2 } };
@@ -186,13 +187,13 @@ const SFX = (() => {
       ln([-bx, 0, -bz], [bx, 0, -bz]); ln([bx, 0, -bz], [bx, 0, bz]); ln([bx, 0, bz], [-bx, 0, bz]); ln([-bx, 0, bz], [-bx, 0, -bz]);
       ln([-bx, 0, -bz], [-bx, H0, -bz]); ln([bx, 0, -bz], [bx, H0, -bz]); ln([-bx, H0, -bz], [bx, H0, -bz]); ln([-bx, H0, -bz], [-bx, H0, bz]); ln([-bx, 0, bz], [-bx, H0, bz]);
       for (let q = 1; q < 5; q++) { const y = q / 5 * H0; ln([-bx, y, -bz], [bx, y, -bz]); ln([-bx, y, -bz], [-bx, y, bz]); }
-      const eg = new THREE.BufferGeometry(); eg.setAttribute('position', new THREE.Float32BufferAttribute(ed, 3)); T.group.add(new THREE.LineSegments(eg, new THREE.LineBasicMaterial({ color: 0x3b4a5f, transparent: true, opacity: .8 })));
-      const xs = sp.xs, nxl = Math.min(g.x.length, 7);
-      for (let q = 0; q < nxl; q++) { const i = Math.round(q / (nxl - 1 || 1) * (g.x.length - 1)), v = g.x[i], s = sprite(typeof v === 'number' ? (sp.xf || f2)(v) : String(v)); s.position.set((i / (g.x.length - 1 || 1) - .5) * T.base.x, -.02, bz + .17); T.group.add(s); }
-      const nyl = Math.min(g.y.length, 8);
-      for (let q = 0; q < nyl; q++) { const j = Math.round(q / (nyl - 1 || 1) * (g.y.length - 1)), s = sprite(String(g.y[j]), '#9fb0c4', .15); s.position.set(-bx - .24, -.02, (j / (g.y.length - 1 || 1) - .5) * T.base.z); T.group.add(s); }
-      const zf = sp.zf || f2; for (let q = 0; q <= 4; q++) { const s = sprite(zf(g.lo + (g.hi - g.lo) * q / 4), '#7f8da0', .14); s.position.set(-bx - .22, q / 4 * H0, bz + .02); T.group.add(s); }
-      const lx = sprite(sp.xl || '', '#e5edf7', .17); lx.position.set(0, -.02, bz + .42); T.group.add(lx); const ly = sprite(sp.yl || '', '#e5edf7', .17); ly.position.set(-bx - .6, -.02, 0); T.group.add(ly);
+      const eg = new THREE.BufferGeometry(); eg.setAttribute('position', new THREE.Float32BufferAttribute(ed, 3)); T.group.add(new THREE.LineSegments(eg, new THREE.LineBasicMaterial({ color: 0x2a2f36, transparent: true, opacity: .8 })));
+      const xs = sp.xs, nxl = Math.min(g.x.length, 5);
+      for (let q = 0; q < nxl; q++) { const i = Math.round(q / (nxl - 1 || 1) * (g.x.length - 1)), v = g.x[i], s = sprite(typeof v === 'number' ? (sp.xf || f2)(v) : String(v), '#8b97a6', .13); s.position.set((i / (g.x.length - 1 || 1) - .5) * T.base.x, -.02, bz + .17); T.group.add(s); }
+      const nyl = Math.min(g.y.length, 5);
+      for (let q = 0; q < nyl; q++) { const j = Math.round(q / (nyl - 1 || 1) * (g.y.length - 1)), s = sprite(String(g.y[j]), '#8b97a6', .12); s.position.set(-bx - .24, -.02, (j / (g.y.length - 1 || 1) - .5) * T.base.z); T.group.add(s); }
+      const zf = sp.zf || f2; for (let q = 0; q <= 4; q += 2) { const s = sprite(zf(g.lo + (g.hi - g.lo) * q / 4), '#6b7684', .12); s.position.set(-bx - .22, q / 4 * H0, bz + .02); T.group.add(s); }
+      const lx = sprite(sp.xl || '', '#d0d6de', .13); lx.position.set(0, -.02, bz + .42); T.group.add(lx); const ly = sprite(sp.yl || '', '#d0d6de', .13); ly.position.set(-bx - .6, -.02, 0); T.group.add(ly);
       if (sp.mark != null && typeof g.x[0] === 'number') { const x0 = g.x[0], x1 = g.x[g.x.length - 1], u = (sp.mark - x0) / (x1 - x0 || 1); if (u > 0 && u < 1) { const xx = (u - .5) * T.base.x, mg = new THREE.BufferGeometry(); mg.setAttribute('position', new THREE.Float32BufferAttribute([xx, 0, -bz, xx, H0, -bz, xx, H0, -bz, xx, H0, bz, xx, H0, bz, xx, 0, bz], 3)); T.group.add(new THREE.LineSegments(mg, new THREE.LineBasicMaterial({ color: 0xffd23f, transparent: true, opacity: .9 }))); const ms = sprite('spot ' + (sp.xf || f2)(sp.mark), '#ffd23f', .16); ms.position.set(xx, H0 + .08, -bz); T.group.add(ms); } }
       T.group.scale.y = T.zs; T.hpt.visible = false; T.dirty = true; T.start();
     };
@@ -259,12 +260,12 @@ const SFX = (() => {
     const line = (cv, xs, ys, title, mi, xf) => {
       const w = cv.clientWidth, hh = cv.clientHeight; if (!w || !hh) return; const dpr = window.devicePixelRatio || 1; cv.width = w * dpr; cv.height = hh * dpr; const g = cv.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.fillStyle = '#0a1018'; g.fillRect(0, 0, w, hh);
       const L = 44, R = 10, T = 20, B = 16, pw = w - L - R, ph = hh - T - B; let lo = Math.min(...ys), hi = Math.max(...ys); if (hi === lo) { hi += 1; lo -= 1; } const pad = (hi - lo) * .1; lo -= pad; hi += pad;
-      g.strokeStyle = '#1b2735'; g.fillStyle = '#7f8da0'; g.font = '10px JetBrains Mono,monospace'; g.textAlign = 'right'; g.textBaseline = 'middle';
+      g.strokeStyle = '#161616'; g.fillStyle = '#7f8da0'; g.font = '10px JetBrains Mono,monospace'; g.textAlign = 'right'; g.textBaseline = 'middle';
       for (let q = 0; q <= 3; q++) { const v = lo + (hi - lo) * q / 3, y = T + ph - q / 3 * ph; g.beginPath(); g.moveTo(L, y); g.lineTo(L + pw, y); g.stroke(); g.fillText(zf(v), L - 4, y); }
-      g.strokeStyle = '#f59e0b'; g.lineWidth = 1.8; g.beginPath(); ys.forEach((v, k) => { const x = L + k / (ys.length - 1 || 1) * pw, y = T + ph - (v - lo) / (hi - lo) * ph; k ? g.lineTo(x, y) : g.moveTo(x, y); }); g.stroke();
+      g.strokeStyle = '#e8e8e8'; g.lineWidth = 1.6; g.beginPath(); ys.forEach((v, k) => { const x = L + k / (ys.length - 1 || 1) * pw, y = T + ph - (v - lo) / (hi - lo) * ph; k ? g.lineTo(x, y) : g.moveTo(x, y); }); g.stroke();
       const mx = L + mi / (ys.length - 1 || 1) * pw, my = T + ph - (ys[mi] - lo) / (hi - lo) * ph; g.fillStyle = '#fff'; g.beginPath(); g.arc(mx, my, 3.5, 0, 7); g.fill();
       g.fillStyle = '#d7dee8'; g.textAlign = 'left'; g.font = '600 11px Inter,sans-serif'; g.fillText(title, L, 10); g.fillStyle = '#7f8da0'; g.font = '10px JetBrains Mono,monospace'; g.textAlign = 'center'; g.textBaseline = 'top';
-      const n = Math.min(5, xs.length); for (let q = 0; q < n; q++) { const k = Math.round(q / (n - 1 || 1) * (xs.length - 1)); g.fillText(typeof xs[k] === 'number' ? (xf || f2)(xs[k]) : String(xs[k]), L + k / (xs.length - 1 || 1) * pw, T + ph + 3); }
+      const n = Math.min(3, xs.length); for (let q = 0; q < n; q++) { const k = Math.round(q / (n - 1 || 1) * (xs.length - 1)); g.fillText(typeof xs[k] === 'number' ? (xf || f2)(xs[k]) : String(xs[k]), L + k / (xs.length - 1 || 1) * pw, T + ph + 3); }
     };
     const xv = grid.x[i], yv = grid.y[j];
     line(cs[0], grid.x, grid.z[j], `${spec.yl || 'row'}: ${yv}  (across ${spec.xl || 'x'})`, i, spec.xf);

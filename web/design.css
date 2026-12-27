@@ -1097,3 +1097,6 @@ body,#app,main,.panel,.card,.pane,#watch,.insights,.cx,[class*="panel"]{backgrou
 .sx-chips{display:inline-flex;gap:6px;margin:0 6px}
 .sx-chip{min-width:48px;border-radius:8px}
 .sx-chip.on{background:#f2f2f2;color:#000;border-color:#f2f2f2}
+
+.sx-stage,.sx-sl canvas,.sx-nav,.sx-read{background:#000}
+.sx-bar{gap:10px 14px;flex-wrap:wrap}
