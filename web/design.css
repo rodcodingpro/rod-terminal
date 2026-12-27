@@ -1134,3 +1134,16 @@ body,#app,main,.panel,.card,.pane,#watch,.insights,.cx,[class*="panel"]{backgrou
 #watch .wl-plus:hover{background:#f2f2f2;color:#000;border-color:#f2f2f2;transform:scale(1.08)}
 #watch .wl-more td{padding:6px 12px 4px;text-align:center;color:#6a6a6a;font-size:11px;cursor:pointer;border:0}
 #watch .wl-more:hover td{color:#fff}
+
+/* ===== no icons / no company name in headers, ONE timeframe control ===== */
+#topbar .wsw [data-ic],#topbar .wsw span,#p-chart .ph .cbtn [data-ic],#p-chart .ph .cbtn>span,#tabs [data-ic],#tabs button>span,#p-watch .ph [data-ic]{display:none!important}
+#chart-title .ct-name,#chart-title img,#chart-title .logo,#chart-title>span:first-child:not(:last-child){display:none}
+#topbar .tfbar{display:inline-flex;align-items:center;gap:0;padding:3px;border-radius:12px;background:#0b0b0b;border:1px solid #1d1d1d}
+#topbar .tfbar .intervals{border:0;background:transparent;padding:0}
+#topbar #tf-more{height:30px;width:auto;min-width:0;padding:0 10px;margin-left:2px;border:0;border-radius:9px;background:transparent;font:600 12px Inter,system-ui,sans-serif;color:#7d7d7d}
+#topbar #tf-more [data-ic]{display:none}
+#topbar #tf-more:after{content:"MORE";letter-spacing:.06em}
+#topbar #tf-more:hover{background:#171717;color:#fff;border:0}
+#topbar .wsw #ws-add{font:400 20px/1 Inter,sans-serif;color:#7d7d7d;padding:0 12px}
+#topbar .wsw #ws-add:hover{color:#fff!important}
+#topbar .wsw #ws-add:after{display:none}
