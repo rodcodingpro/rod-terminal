@@ -62,7 +62,7 @@ const SFX = (() => {
       <aside class="sx-nav" id="sx-nav">${groups.map(g => `<div class="sx-g">${g}</div>` + CAT.filter(c => c.g === g).map(c => `<button data-id="${c.id}">${c.n}</button>`).join('')).join('')}</aside>
       <section class="sx-main">
         <div class="sx-bar">
-          <label>Symbol <input id="sx-sym" size="8" spellcheck="false" title="Futures or stock. Option surfaces use QQQ for NQ, SPY for ES, etc."></label><button id="sx-go" class="mini">LOAD</button>
+          <label>Symbol <input id="sx-sym" size="8" spellcheck="false" title="Futures or stock. Option surfaces use QQQ for NQ, SPY for ES, etc."></label><button id="sx-go" class="mini">LOAD</button><span class="sx-chips">${['QQQ', 'SPY', '^VIX', '^VXN'].map(x => `<button class="mini sx-chip" data-s="${x}">${x.replace('^', '')}</button>`).join('')}</span>
           
           <label>Colours <select id="sx-cm">${Object.keys(MAPS).map(k => `<option value="${k}">${MAPN[k]}</option>`).join('')}</select></label>
           <label class="sx-win" style="display:none">Window <select id="sx-win"><option>20</option><option selected>60</option><option>120</option><option>250</option></select></label>
@@ -77,7 +77,9 @@ const SFX = (() => {
       <aside class="sx-read" id="sx-read"><div class="note">Loading...</div></aside></div>`;
     gl = $('#sx-gl'); hm2 = $('#sx-2d'); tip = $('#sx-tip');
     $('#sx-nav').onclick = e => { const b = e.target.closest('button[data-id]'); if (b) pick(b.dataset.id); };
-    $('#sx-sym').value = S.sym; st.sym = S.sym;
+    { const d0 = /^(QQQ|SPY|\^VIX|\^VXN)$/.test(S.sym) ? S.sym : 'QQQ'; $('#sx-sym').value = d0; st.sym = d0; }
+    const chipOn = () => $$('.sx-chip').forEach(b => b.classList.toggle('on', b.dataset.s === st.sym));
+    $$('.sx-chip').forEach(b => b.onclick = () => { $('#sx-sym').value = b.dataset.s; st.sym = b.dataset.s; chipOn(); load(true); }); chipOn();
     $('#sx-go').onclick = () => { st.sym = $('#sx-sym').value.trim().toUpperCase() || S.sym; load(true); };
     $('#sx-sym').onkeydown = e => { if (e.key === 'Enter') $('#sx-go').click(); };
     $('#sx-go').style.display = 'none';   // no LOAD button: it loads by itself when you type a symbol and keeps updating

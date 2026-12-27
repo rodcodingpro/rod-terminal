@@ -1093,3 +1093,7 @@ body,#app,main,.panel,.card,.pane,#watch,.insights,.cx,[class*="panel"]{backgrou
 .hm-t{font-size:18px;letter-spacing:.16em;padding-left:0}
 .hm-s{font-size:12.5px}
 .hm-k{top:18px;right:20px}
+
+.sx-chips{display:inline-flex;gap:6px;margin:0 6px}
+.sx-chip{min-width:48px;border-radius:8px}
+.sx-chip.on{background:#f2f2f2;color:#000;border-color:#f2f2f2}
