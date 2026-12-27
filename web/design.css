@@ -889,7 +889,7 @@ body.pop-drag *{cursor:grabbing!important}
 .sx-nt th:first-child,.sx-nt td:first-child{text-align:left;font-family:var(--ui)}
 .sx-nt td{padding:6px 4px;text-align:right;border-bottom:1px solid var(--line);color:var(--text)}
 .sx-nt td small{color:var(--dim);font-weight:400;margin-left:4px}
-.sx-s span{line-height:1.45}
+.sx-s span{line-height:1.45}.sx-s strong{font:600 18px/1.35 var(--mono);color:#fff}
 
 /* ===== Volatility desk (Quant analysis, top) ===== */
 #tab-qa{overflow-y:auto}
@@ -1179,3 +1179,6 @@ body,#app,main,.panel,.card,.pane,#watch,.insights,.cx,[class*="panel"]{backgrou
 #watch .wl-nm small{font-size:9.5px}
 #watch .lg{--lg:18px!important;width:18px;height:18px;min-width:18px}
 #watch .wl-sec td{padding-top:10px!important}
+/* order window: the chosen order type and side stay readable */
+#trade-panel .tp-types button.on{background:none;color:#fff}
+#trade-panel .tp-sides button span{color:#fff}

@@ -29,7 +29,7 @@ const SFX = (() => {
     { g: 'OPTIONS', id: 'iv', n: 'Implied vol surface', get: OPT('iv', O => ({ zl: 'IV %', zf: pct })), d: 'How expensive options are, by strike (left to right) and expiry (front to back). The classic vol surface.' },
     { g: 'OPTIONS', id: 'skew', n: 'Skew surface', div: true, get: OPT('skew', O => ({ zl: 'IV minus ATM IV (vol points)', zf: v => (v >= 0 ? '+' : '') + f1(v) })), d: 'IV minus the at-the-money IV of the same expiry. Left side high = puts are expensive (fear of a drop).' },
     { g: 'OPTIONS', id: 'gex', n: 'Dealer gamma (GEX) surface', div: true, get: OPT('gex', O => ({ zl: 'dealer GEX per 1% move', zf: money })), d: 'Estimated dealer gamma by strike and expiry. Green = dealers dampen moves, red = dealers amplify moves.' },
-    { g: 'OPTIONS', id: 'gamma', n: 'Gamma surface', get: OPT('gamma', O => ({ zl: 'gamma ($ per 1% per contract)', zf: f2 })), d: 'How fast delta changes. Biggest near the money and for short expiries.' },
+    { g: 'OPTIONS', id: 'gamma', n: 'Gamma surface', get: OPT('gamma', O => ({ zl: 'gamma (shares per 1% move, per contract)', zf: f2 })), d: 'How fast delta changes. Biggest near the money and for short expiries.' },
     { g: 'OPTIONS', id: 'delta', n: 'Delta surface', div: true, get: OPT('delta', O => ({ zl: 'delta (OTM option)', zf: f2 })), d: 'Delta of the out-of-the-money option at each point (puts below spot, calls above).' },
     { g: 'OPTIONS', id: 'vega', n: 'Vega surface', get: OPT('vega', O => ({ zl: 'vega ($ per 1 vol pt)', zf: f2 })), d: 'Money made or lost when IV moves by 1 point. Long expiries carry the most vega.' },
     { g: 'OPTIONS', id: 'theta', n: 'Theta surface', div: true, get: OPT('theta', O => ({ zl: 'theta ($ per day)', zf: f2 })), d: 'Time decay per day. The most negative area is where options lose the most each day.' },
@@ -283,18 +283,57 @@ const SFX = (() => {
   // ------------------------------------------------------------ reading + signals
   const chip = (t, c) => `<span class="sx-chip ${c}">${esc(t)}</span>`;
   function opt() { return st.D.opt && st.D.opt.ok ? st.D.opt : null; }
-  function allSignals() {
-    const out = [], O = opt(), P = st.D.px || {};
-    if (O) {
-      const t = O.term || [], inv = t.length > 1 && t[0].atm_iv > t[t.length - 1].atm_iv * 1.02;
-      const tn = t.length > 1 ? ` · front ${pct(t[0].atm_iv * 100)}, back ${pct(t[t.length - 1].atm_iv * 100)}` : ''; out.push(inv ? ['TERM', 'inverted: short-term fear' + tn, 'bear'] : ['TERM', 'normal (contango): calm' + tn, 'bull']);
-      if (O.rr5 != null) out.push(['SKEW', (O.rr5 < -4 ? 'puts expensive: hedging demand' : O.rr5 > -1 ? 'flat skew: little fear' : 'normal put skew') + ` · 5% risk reversal ${f1(O.rr5)} vol pts`, O.rr5 < -4 ? 'bear' : O.rr5 > -1 ? 'warn' : 'neutral']);
-      if (O.net_gex) out.push(['GEX', (O.net_gex > 0 ? 'positive: dealers dampen moves' : 'negative: dealers amplify moves') + ` · ${money(O.net_gex)} per 1% move`, O.net_gex > 0 ? 'bull' : 'bear']);
-      const fl = flipStrike(O); if (fl) out.push(['FLIP', `gamma flip near ${fmt(fl, 0)} (${((fl / O.spot - 1) * 100).toFixed(1)}% from spot)`, 'neutral']);
-      if (O.atm_iv && P.cone && P.cone.rv) { const rv = P.cone.rv.vol, iv = O.atm_iv; out.push(['VOL PREMIUM', iv > rv * 1.1 ? `IV ${(iv * 100).toFixed(0)}% > RV ${(rv * 100).toFixed(0)}%: options rich (selling vol favoured)` : iv < rv * .92 ? `IV ${(iv * 100).toFixed(0)}% < RV ${(rv * 100).toFixed(0)}%: options cheap` : 'IV close to RV: fair', iv > rv * 1.1 ? 'warn' : 'neutral']); }
+  // cards for the selected surface only: [title, big number, plain meaning, colour]
+  let shownId = '';
+  function focusCards(c, O, P) {
+    const out = [], add = (t, v, m, k) => out.push([t, v, m, k || 'neutral']), id = c.id, sg = (v, d) => (v > 0 ? '+' : '') + (+v).toFixed(d);
+    const usd = v => (v < 0 ? '-$' : '$') + Math.abs(v).toFixed(Math.abs(v) < 10 ? 2 : 0);
+    if (c.g === 'OPTIONS') {
+      if (!O) return out; const g = O.grids[id]; if (!g || !g.length) return out;
+      const K = O.strikes, S = O.spot, t = O.term || [], last = g.length - 1, ex = j => `${sh(O.expiries[j])}, ${Math.max(1, Math.round(O.T[j] * 365))}d`;
+      const near = x => K.reduce((b, k, i) => Math.abs(k - x) < Math.abs(K[b] - x) ? i : b, 0), i0 = near(S), iL = near(S * .95), iR = near(S * 1.05), ty = i => K[i] >= S ? 'call' : 'put', at = i => `${fmt(K[i], 0)} ${ty(i)}`;
+      const v0 = g[0][i0], vB = g[last][i0], ok = nn(v0), far = last > 0 && nn(vB), sum = n => (O.grids[n] || []).flat().reduce((a, v) => a + (nn(v) ? v : 0), 0);
+      const top = () => { const p = K.map((_, i) => g.reduce((a, r) => a + (nn(r[i]) ? r[i] : 0), 0)); return p.indexOf(Math.max(...p)); };
+      if (id === 'iv') {
+        if (t.length) { const a = t[0].atm_iv * 100, b = t[t.length - 1].atm_iv * 100, inv = t.length > 1 && a > b * 1.02; add('IV NOW', pct(a), `At the money, nearest expiry (${sh(t[0].expiry)}). The market expects a move of about ±${(a / 15.87).toFixed(2)}% a day.`);
+          if (t.length > 1) add('NEAR AND FAR EXPIRY', `${pct(a)} → ${pct(b)}`, inv ? 'Near is higher than far: short-term fear.' : 'Near is not higher than far: normal, calm.', inv ? 'bear' : 'bull'); }
+        if (O.atm_iv && P.cone && P.cone.rv) { const rv = P.cone.rv.vol, iv = O.atm_iv, r = iv > rv * 1.1, q = iv < rv * .92; add('IV AGAINST REAL MOVES', `${(iv * 100).toFixed(0)}% / ${(rv * 100).toFixed(0)}%`, r ? 'IV is above the real 20-day volatility: options look expensive.' : q ? 'IV is below the real 20-day volatility: options look cheap.' : 'IV is close to the real 20-day volatility: fair.', r ? 'warn' : 'neutral'); }
+      } else if (id === 'skew') {
+        const a = g[0][iL], b = g[0][iR];
+        if (O.rr5 != null) add('SKEW NOW', `${sg(O.rr5, 1)} pts`, `IV of the 5% higher strike minus the 5% lower strike. ${O.rr5 < -4 ? 'Puts are expensive: people pay for protection.' : O.rr5 > -1 ? 'Flat: little fear of a drop.' : 'Normal put skew.'}`, O.rr5 < -4 ? 'bear' : O.rr5 > -1 ? 'warn' : 'neutral');
+        if (nn(a) && nn(b)) { const sm = a > .5 && b > .5; add('SHAPE', sm ? 'Smile' : a > .5 ? 'Skew to puts' : b > .5 ? 'Skew to calls' : 'Flat', sm ? 'Both sides are above the middle.' : a > .5 ? 'Only the lower strikes are above the middle.' : b > .5 ? 'Only the higher strikes are above the middle.' : 'Both sides are close to the middle.'); add('LOWER STRIKES (PUTS)', `${sg(a, 1)} pts`, `${at(iL)}: IV compared with at the money.`); add('HIGHER STRIKES (CALLS)', `${sg(b, 1)} pts`, `${at(iR)}: IV compared with at the money.`); }
+      } else if (id === 'gex') {
+        if (O.net_gex) add('NET GEX', money(O.net_gex), `Per 1% move. ${O.net_gex > 0 ? 'Positive: dealers calm the moves.' : 'Negative: dealers make the moves bigger.'}`, O.net_gex > 0 ? 'bull' : 'bear');
+        const fl = flipStrike(O); if (fl) add('FLIP', fmt(fl, 0), `${sg((fl / S - 1) * 100, 1)}% from the price now (${fmt(S, 2)}). This is where gamma changes sign.`);
+      } else if (id === 'gamma') {
+        if (ok) add('GAMMA NOW', (v0 / S).toFixed(3), `${at(i0)} (${ex(0)}). If the price moves $1, its delta changes by about this much.`);
+        if (far) add('FAR EXPIRY', (vB / S).toFixed(3), `Same strike (${ex(last)}). Gamma is usually bigger when expiry is close.`);
+      } else if (id === 'delta') {
+        // same strike for both: call delta = put delta + 1
+        if (ok) { const cl = v0 < 0 ? v0 + 1 : v0; for (const [n, v] of [['CALL', cl], ['PUT', cl - 1]]) add(`${n} DELTA NOW`, sg(v, 2), `${fmt(K[i0], 0)} ${n.toLowerCase()} (${ex(0)}). If the price goes up $1, one contract ${v < 0 ? 'loses' : 'gains'} about ${usd(Math.abs(v) * 100)}.`, v < 0 ? 'bear' : 'bull'); }
+      } else if (id === 'vega') {
+        if (ok) add('VEGA NOW', f2(v0), `${at(i0)} (${ex(0)}). If IV goes up 1 point, one contract gains about ${usd(v0 * 100)}.`);
+        if (far) add('FAR EXPIRY', f2(vB), `Same strike (${ex(last)}): about ${usd(vB * 100)} per contract. More time means more vega.`);
+      } else if (id === 'theta') {
+        if (ok) add('THETA NOW', f2(v0), `${at(i0)} (${ex(0)}). One contract ${v0 < 0 ? 'loses' : 'gains'} about ${usd(Math.abs(v0) * 100)} a day if nothing else changes.`, 'bear');
+        if (far) add('FAR EXPIRY', f2(vB), `Same strike (${ex(last)}): about ${usd(Math.abs(vB) * 100)} a day per contract.`);
+      } else if (id === 'vanna' || id === 'volga') {
+        const w = id === 'vanna' ? 'delta' : 'vega', n = id === 'vanna' ? 'VANNA' : 'VOMMA';
+        for (const [i, l] of [[iL, '5% LOWER STRIKE'], [i0, 'AT THE MONEY'], [iR, '5% HIGHER STRIKE']]) if (nn(g[0][i])) add(`${n} · ${l}`, sg(g[0][i], 3), `${at(i)} (${ex(0)}). If IV goes up 1 point, its ${w} changes by about this much.`);
+      } else if (id === 'pitm') {
+        for (const [i, l] of [[iL, '5% LOWER STRIKE'], [i0, 'AT THE MONEY'], [iR, '5% HIGHER STRIKE']]) if (nn(g[0][i])) { const v = g[0][i] * 100; add(l, v < 1 ? 'under 1%' : v.toFixed(0) + '%', `Model chance that the ${at(i)} (${ex(0)}) ends in the money.`); }
+      } else if (id === 'price') {
+        if (ok) add('PRICE NOW', usd(v0), `${at(i0)} (${ex(0)}), model price per share. About ${usd(v0 * 100)} per contract.`);
+        if (far) add('FAR EXPIRY', usd(vB), `Same strike (${ex(last)}). More time costs more.`);
+      } else if (id === 'oi') { const i = top(); add('BIGGEST STRIKE', 'near ' + fmt(K[i], 0), `Most open contracts, all expiries together (price now ${fmt(S, 2)}).`); }
+      else if (id === 'pcr') { const cc = sum('oi_call'), pp = sum('oi_put'); if (cc) add('PUT / CALL NOW', f2(pp / cc), `All strikes shown. ${pp > cc ? 'More puts than calls.' : 'More calls than puts.'}`, pp > cc ? 'bear' : 'bull'); }
+      else if (id === 'volume') { const v = sum('volume'), i = top(); if (v) { add('VOLUME', num(v), 'Contracts traded at the strikes shown, all expiries.'); add('BUSIEST STRIKE', 'near ' + fmt(K[i], 0), `Most trading (price now ${fmt(S, 2)}).`); } else add('VOLUME', '0', 'No volume reported right now.'); }
+      return out;
     }
-    if (P.rv && P.rv.ok) { const l = P.rv.last, a = l['10'] || l['5'], b = l['60'] || l['90']; if (a && b) out.push(['REALIZED VOL', a > b * 1.2 ? 'short-term vol rising' : a < b * .8 ? 'short-term vol falling' : 'stable', a > b * 1.2 ? 'bear' : a < b * .8 ? 'bull' : 'neutral']); }
-    const S = P.season; if (S && S.ok) { const b = best(S.mean); if (b) out.push(['SEASONALITY', `best hour ${S.days[b.maxJ]} ${S.hours[b.maxI]} (${f1(b.max)} bp), weakest ${S.days[b.minJ]} ${S.hours[b.minI]} (${f1(b.min)} bp)`, 'neutral']); }
+    if (id === 'rv' && P.rv && P.rv.ok) { const l = P.rv.last, a = l['10'] || l['5'], b = l['60'] || l['90']; if (a && b) add('REALIZED VOL', `${pct(a)} / ${pct(b)}`, `Short window against long window: ${a > b * 1.2 ? 'volatility is rising.' : a < b * .8 ? 'volatility is falling.' : 'stable.'}`, a > b * 1.2 ? 'bear' : a < b * .8 ? 'bull' : 'neutral'); }
+    else if (id.startsWith('sea') && P.season && P.season.ok) { const Q = P.season, b = best(id === 'sea_h' ? Q.hit : id === 'sea_v' ? Q.vol : Q.mean), z = spec && spec.zf || f1, n = id === 'sea_v' ? ['MOVES THE MOST', 'MOVES THE LEAST'] : ['BEST HOUR', 'WEAKEST HOUR']; if (b) { add(n[0], `${Q.days[b.maxJ]} ${Q.hours[b.maxI]}`, z(b.max) + ' (New York time)', 'bull'); add(n[1], `${Q.days[b.minJ]} ${Q.hours[b.minI]}`, z(b.min) + ' (New York time)', id === 'sea_v' ? 'neutral' : 'bear'); } }
+    else if (id.startsWith('corr') && P.corr && P.corr.ok) { const C = P.corr, m = id === 'corr' && C.mats[st.win] || C.mats['60'], r = m[0].map((v, i) => [C.labels[i], v]).slice(1).filter(x => nn(x[1])).sort((a, b) => b[1] - a[1]); if (r.length) { add('MOVES MOST ALIKE', r[0][0], `Correlation ${f2(r[0][1])} with ${C.labels[0]}.`, 'bull'); const z = r[r.length - 1]; add('MOVES LEAST ALIKE', z[0], `Correlation ${f2(z[1])} with ${C.labels[0]}.`); } }
+    else if (id.startsWith('cone') && P.cone && P.cone.ok) { const q = P.cone[id === 'cone_iv' ? 'iv' : 'rv']; if (q) add('NEXT DAY', `${fmt(q.q['0.16'][0], 0)} to ${fmt(q.q['0.84'][0], 0)}`, `About 2 days in 3 should end here, using ${pct(q.vol * 100)} volatility.`); }
     return out;
   }
   function best(g) { let max = -1e9, min = 1e9, maxI = 0, maxJ = 0, minI = 0, minJ = 0; (g || []).forEach((r, j) => r.forEach((v, i) => { if (!nn(v)) return; if (v > max) { max = v; maxI = i; maxJ = j; } if (v < min) { min = v; minI = i; minJ = j; } })); return max > -1e9 ? { max, min, maxI, maxJ, minI, minJ } : null; }
@@ -318,10 +357,10 @@ const SFX = (() => {
     return { html: h, rows: ex };
   }
   function readPanel(c) {
-    const el2 = $('#sx-read'), sig = allSignals(), O = opt(), P = st.D.px || {}; let rows = [], bullets = [], numHtml = '';
+    const el2 = $('#sx-read'), O = opt(), P = st.D.px || {}, sig = focusCards(c, O, P); let rows = [], bullets = [], numHtml = '';
     const zf = spec && spec.zf || f2;
-    if (c.id === 'iv' && O) { const t = O.term || []; rows = [['spot', fmt(O.spot, 2)], ['front ATM IV', t[0] ? pct(t[0].atm_iv * 100) : '-'], ['back ATM IV', t.length ? pct(t[t.length - 1].atm_iv * 100) : '-'], ['5% risk reversal', O.rr5 != null ? f1(O.rr5) + ' vol pts' : '-']]; bullets = ['Left side higher than right = traders pay more for downside protection (normal for stocks and indices).', 'Front higher than back = fear right now (inverted).']; (O.fwd || []).slice(0, 4).forEach(f => rows.push([`fwd vol ${sh(f.from)}->${sh(f.to)}`, f.fwd_iv ? pct(f.fwd_iv * 100) : '-'])); }
-    else if (c.id === 'gex' && O) { const fl = flipStrike(O); rows = [['net GEX (all expiries)', money(O.net_gex)], ['flip strike', fl ? fmt(fl, 0) : '-'], ['spot', fmt(O.spot, 2)]]; bullets = ['Green ridge = strikes where dealers hold long gamma: price tends to be pinned there.', 'Red = dealers short gamma: moves are pushed further.', 'GEX is an estimate: it assumes customers are long calls and long puts and dealers take the other side.']; }
+    if (c.id === 'iv' && O) { const t = O.term || []; rows = []; bullets = []; (O.fwd || []).slice(0, 4).forEach(f => rows.push([`fwd vol ${sh(f.from)}->${sh(f.to)}`, f.fwd_iv ? pct(f.fwd_iv * 100) : '-'])); }
+    else if (c.id === 'gex' && O) { bullets = ['Green ridge = strikes where dealers hold long gamma: price tends to be pinned there.', 'Red = dealers short gamma: moves are pushed further.', 'GEX is an estimate: it assumes customers are long calls and long puts and dealers take the other side.']; }
     else if (c.id === 'oi' && O) { const tot = O.grids.oi.flat().reduce((a, v) => a + (nn(v) ? v : 0), 0), cc = O.grids.oi_call.flat().reduce((a, v) => a + (nn(v) ? v : 0), 0), pp = O.grids.oi_put.flat().reduce((a, v) => a + (nn(v) ? v : 0), 0); rows = [['total OI', num(tot)], ['call OI', num(cc)], ['put OI', num(pp)], ['put / call', cc ? f2(pp / cc) : '-']]; bullets = ['The biggest peaks are strikes with a lot of contracts: often support / resistance near expiry.']; }
     else if (c.id === 'rv' && P.rv && P.rv.ok) { rows = Object.entries(P.rv.last).map(([w, v]) => [`${w}-day RV`, pct(v)]); bullets = ['If the short windows (front rows) are higher than the long ones, volatility is rising now.', 'If they are lower, the market is calming down.']; }
     else if (c.id.startsWith('sea') && P.season && P.season.ok) { const S2 = P.season, b = best(c.id === 'sea_h' ? S2.hit : c.id === 'sea_v' ? S2.vol : S2.mean); if (b) rows = [['highest', `${S2.days[b.maxJ]} ${S2.hours[b.maxI]}`], ['lowest', `${S2.days[b.minJ]} ${S2.hours[b.minI]}`]]; bullets = ['Seasonality is a tendency, not a promise. Few samples per cell: do not trade it alone.']; }
@@ -329,9 +368,9 @@ const SFX = (() => {
     else if (c.id.startsWith('cone') && P.cone && P.cone.ok) { const k = c.id === 'cone_iv' ? 'iv' : 'rv', q = P.cone[k]; if (q) { const S0 = P.cone.spot; rows = [['spot', fmt(S0, 2)], ['vol used', pct(q.vol * 100)]]; for (const d of [1, 5, 10, 20]) { const hi = q.q['0.84'][d - 1], lo = q.q['0.16'][d - 1]; rows.push([`${d}d 68% range`, `${fmt(lo, 0)} to ${fmt(hi, 0)} (±${((hi - lo) / 2 / S0 * 100).toFixed(1)}%)`]); } bullets = [`Vol source: ${P.iv_src || ''}. About 68% of outcomes fall inside the 1-sigma range.`]; } }
     else if (spec) bullets = [c.d];
     if (O && O.grids && O.grids[c.id]) { const N = optNumbers(c, O); if (N) { numHtml = N.html; rows = rows.concat(N.rows); } }
-    const gl = grid ? `<div class="sx-sec">THIS SURFACE</div><div class="sx-d">${esc(c.d)}</div>` : '';
-    el2.innerHTML = `<div class="sx-sec">SURFACE READINGS</div><div class="sx-sg">${sig.length ? sig.map(s => `<div class="sx-s ${s[2]}"><b>${esc(s[0])}</b><span>${esc(s[1])}</span></div>`).join('') : '<div class="dim small">no data yet</div>'}</div>` +
-      gl + numHtml + (rows.length ? `<table class="sx-t">${rows.map(r => `<tr><td>${esc(r[0])}</td><td>${esc(r[1])}</td></tr>`).join('')}</table>` : '') + (bullets.length && c.id !== undefined && bullets[0] !== c.d ? `<ul class="sx-ul">${bullets.map(b => `<li>${esc(b)}</li>`).join('')}</ul>` : '') +
+    if (shownId !== c.id) { shownId = c.id; el2.scrollTop = 0; }
+    el2.innerHTML = `<div class="sx-sec">${esc(c.n.toUpperCase())}</div><div class="sx-d">${esc(c.d)}</div><div class="sx-sg">${sig.length ? sig.map(s => `<div class="sx-s ${s[3]}"><b>${esc(s[0])}</b><strong>${esc(s[1])}</strong><span>${esc(s[2])}</span></div>`).join('') : '<div class="dim small">No data for this surface yet.</div>'}</div>` +
+      numHtml + (rows.length ? `<table class="sx-t">${rows.map(r => `<tr><td>${esc(r[0])}</td><td>${esc(r[1])}</td></tr>`).join('')}</table>` : '') + (bullets.length && c.id !== undefined && bullets[0] !== c.d ? `<ul class="sx-ul">${bullets.map(b => `<li>${esc(b)}</li>`).join('')}</ul>` : '') +
       `<div class="sx-warn">Model estimates from public data (Yahoo / demo). Not advice.</div>`;
   }
   function init() { TABS.surfx = open; }
