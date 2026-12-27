@@ -197,6 +197,44 @@ def set_window_icon(title):
         pass
 
 
+def refresh_saved_icon():
+    """After an update with a new logo, Windows keeps showing its saved copy of the old icon on the shortcuts.
+    Tell it to read the icon again. Runs once per new icon (installed Windows app only)."""
+    if sys.platform != "win32" or not getattr(sys, "frozen", False) or not os.path.exists(ICON):
+        return
+    try:
+        import ctypes, hashlib, subprocess
+        with open(ICON, "rb") as f:
+            tag = hashlib.sha256(f.read()).hexdigest()[:16]
+        mark = os.path.join(data_path(), "icon.txt")
+        if os.path.exists(mark):
+            with open(mark, encoding="utf-8") as f:
+                if f.read().strip() == tag:
+                    return
+        from ctypes import wintypes
+        # 1) Windows' own icon refresh tool (hidden, closes nothing)
+        tool = os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32", "ie4uinit.exe")
+        if os.path.exists(tool):
+            subprocess.run([tool, "-show"], creationflags=0x08000000, timeout=20)
+        # 2) tell the desktop and the taskbar that our shortcuts changed, then reload all icons
+        shell = ctypes.windll.shell32
+        buf = ctypes.create_unicode_buffer(wintypes.MAX_PATH)
+        shell.SHGetFolderPathW(None, 0x10, None, 0, buf)                 # the real Desktop (also inside OneDrive)
+        pins = os.path.join(os.environ.get("APPDATA", ""), r"Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar")
+        notify = shell.SHChangeNotify
+        notify.argtypes = [ctypes.c_long, ctypes.c_uint, ctypes.c_void_p, ctypes.c_void_p]
+        notify.restype = None
+        for path in [os.path.join(d, "Rod Terminal.lnk") for d in (buf.value, pins) if d] + [sys.executable]:
+            if os.path.exists(path):
+                notify(0x2000, 0x0005, ctypes.cast(ctypes.c_wchar_p(path), ctypes.c_void_p), None)   # SHCNE_UPDATEITEM
+        notify(0x08000000, 0x1000, None, None)                           # SHCNE_ASSOCCHANGED
+        with open(mark, "w", encoding="utf-8") as f:
+            f.write(tag)
+        log("asked Windows to reload the app icon")
+    except Exception as e:
+        log("icon refresh failed:", repr(e))
+
+
 def loading_html():
     """Empty dark page (same colour as the app) while the data server starts. The nice loading screen
     is the one inside the app. Text only shows if something goes wrong."""
@@ -287,6 +325,7 @@ def main():
         log(f"window shown after {time.time() - t0:.1f}s")
         threading.Thread(target=set_window_icon, args=("Rod",), daemon=True).start()
         threading.Thread(target=set_native_icon, args=(win,), daemon=True).start()
+        threading.Thread(target=refresh_saved_icon, daemon=True).start()
 
     data_dir = os.path.join(os.environ.get("APPDATA", os.path.expanduser("~")), "RodTerminal")
     os.makedirs(data_dir, exist_ok=True)
