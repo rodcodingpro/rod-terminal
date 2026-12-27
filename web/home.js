@@ -25,7 +25,7 @@
   }
   function open() {
     if (el) return; const cws = (typeof WS !== 'undefined' && WS.customs) ? WS.customs() : [];
-    const card = (id, t, sub, anim, i, extra) => `<button class="hm-card ${extra || ''}" data-go="${id}" style="--i:${i}"><div class="hm-ic">${anim}</div><div class="hm-t">${t}</div><div class="hm-s">${sub}</div><i class="hm-k">${i + 1}</i></button>`;
+    const card = (id, t, sub, anim, i, extra) => `<button class="hm-card ${extra || ''}" data-go="${id}" style="--i:${i}"><div class="hm-t">${t}</div><div class="hm-s">${sub}</div><i class="hm-k">${i + 1}</i></button>`;
     let i = 0, cards = MAIN.map(m => card(m[0], m[1], m[2], A[m[0]], i++)).join('');
     cws.forEach(c => { cards += card(c.id, esc(c.name).toUpperCase(), (c.tabs || []).length + ' tabs · yours', A.custom, i++); });
     cards += card('__new', 'CREATE YOUR OWN', 'Pick the tabs you want', A.add, i++, 'hm-new');

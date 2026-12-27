@@ -1084,3 +1084,12 @@ body,#app,main,.panel,.card,.pane,#watch,.insights,.cx,[class*="panel"]{backgrou
 .hm-ly{transform-box:fill-box;transform-origin:50% 50%;animation:hmLy 3s ease-in-out infinite}@keyframes hmLy{0%,100%{transform:translateY(0)}50%{transform:translateY(-4px)}}
 .hm-dash{stroke-dasharray:5 6;animation:hmDs 6s linear infinite}@keyframes hmDs{to{stroke-dashoffset:-110}}
 .hm-pl{transform-box:fill-box;transform-origin:50% 50%;animation:hmPl 2.4s ease-in-out infinite}@keyframes hmPl{0%,100%{transform:rotate(0)}50%{transform:rotate(90deg)}}
+
+/* HOME: square 2-column layout, no icons */
+.hm-in{width:min(760px,92vw)}
+.hm-grid{grid-template-columns:1fr 1fr;gap:16px}
+.hm-card{align-items:flex-start;text-align:left;padding:34px 30px;min-height:150px;justify-content:flex-end;gap:8px}
+.hm-grid .hm-card:last-child:nth-child(odd){grid-column:1/-1;min-height:110px}
+.hm-t{font-size:18px;letter-spacing:.16em;padding-left:0}
+.hm-s{font-size:12.5px}
+.hm-k{top:18px;right:20px}
