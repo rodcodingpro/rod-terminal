@@ -350,11 +350,22 @@ const FX = (() => {
     body.innerHTML = `
       <div class="sg-head"><span class="dim small">${d.symbol} &middot; daily bars to ${d.as_of} &middot; ${d.bars} days of history</span>
         <button class="mini" id="sg-refresh"><span data-ic="refresh" data-sz="12"></span> refresh</button></div>
+      <div class="vd-4 ins-cards" id="ins-cards"></div>
       <div class="sg-more">
       ${det('shp', 'Sharpe ratio', 'return per unit of risk for ' + S.sym, '<div id="sh-slot">' + (shd ? sharpeHtml(shd, S.sym) : '') + '</div>')}
       ${det('siz', 'Position size', 'risk per trade, 1.5 x ATR stop', sizer_html)}
       ${det('qd', 'Quant dashboard', 'the numbers behind the insights, in plain words', qd_html)}
       </div>`;
+    { const box = $('#ins-cards'), card = (k, v, s2, col) => `<div class="vd-c"><div class="vd-l">${k}</div><div class="vd-big" style="font-size:24px;margin-top:8px${col ? ';color:' + col : ''}">${v}</div><div class="vd-s">${s2}</div></div>`;
+      const sh1 = shd && shd.rows ? shd.rows.find(r => r.label === '1 year') : null, shv = sh1 && sh1.sharpe != null ? sh1.sharpe : null;
+      const szv = sz.contracts > 0 ? sz.contracts + ' contract' + (sz.contracts > 1 ? 's' : '') : sz.micro_contracts > 0 ? sz.micro_contracts + ' micro' : '0 (too small)';
+      const base = [card('SHARPE RATIO (1Y)', shv == null ? '…' : shv.toFixed(2), shv == null ? 'loading' : shv > 1 ? 'Good. Return per unit of risk.' : shv > 0 ? 'Positive, but weak for the risk.' : 'Negative: lost money for the risk taken.', shv == null ? '' : shv > 1 ? '#22c55e' : shv > 0 ? '#f59e0b' : '#ef4444'),
+        card('POSITION SIZE', szv, `${sz.risk_pct}% risk · stop ${fmt(sz.stop_pts)} pts · max loss $${fmt(sz.risk_usd, 0)}`)];
+      box.innerHTML = base.join('') + card('OPTIONS', '…', 'reading the option chain') + card('GAMMA LEVELS', '…', 'loading');
+      const put = (i, html) => { const c = box.children[i]; if (c && S.sym === shSym) c.outerHTML = html; };
+      api('voldesk?s=' + encodeURIComponent(shSym)).then(v => { const pr = v.prem; if (!pr) return put(2, card('OPTIONS', '-', 'no volatility history')); const sc = Math.round(100 * (.6 * pr.pctile + .4 * Math.max(0, Math.min(1, (pr.ratio - .8) / .8)))); put(2, card('OPTIONS', sc >= 65 ? 'Expensive' : sc <= 35 ? 'Cheap' : 'Fair', `IV ${pr.iv.toFixed(1)}% vs realized ${pr.rv20.toFixed(1)}% · score ${sc}. Full desk: QUANT tab.`, sc >= 65 ? '#a3e635' : sc <= 35 ? '#60a5fa' : '#e5e5e5')); }).catch(() => put(2, card('OPTIONS', '-', 'no data')));
+      if (GAMMA_SYMS.has(S.sym)) getGamma(shSym).then(g => { if (!g || !g.ok) return put(3, card('GAMMA LEVELS', '-', 'no option data')); put(3, card('GAMMA LEVELS', g.flip_fut != null ? fmt(g.flip_fut, 0) : '-', `flip · put wall ${g.put_wall_fut ? fmt(g.put_wall_fut, 0) : '-'} · call wall ${g.call_wall_fut ? fmt(g.call_wall_fut, 0) : '-'}`)); }).catch(() => put(3, card('GAMMA LEVELS', '-', 'no data'))); else put(3, card('GAMMA LEVELS', '-', 'not available for this symbol'));
+    }
     hydrateIcons(body);
     $$('#sg-body details.sg-d').forEach(el => el.addEventListener('toggle', () => { el.open ? insOpen.add(el.dataset.k) : insOpen.delete(el.dataset.k); LS.set('rod.insOpen', [...insOpen]); }));
     $('#sg-refresh').onclick = () => signalsTab(true);
