@@ -20,7 +20,7 @@ const SFX = (() => {
     coolwarm: ['#3b6cff', '#2a3f8f', '#10161f', '#8f4a1a', '#ff8a1f'],
     fire: ['#10090a', '#5b1a1a', '#b3341d', '#ee8a1f', '#fff1a8'],
   };
-  const MAPN = { calm: 'Calm (default)', turbo: 'Rainbow', viridis: 'Viridis', inferno: 'Inferno', ice: 'Ice', redgreen: 'Red / green', coolwarm: 'Blue / orange', fire: 'Fire' };
+  const MAPN = { calm: 'Calm', turbo: 'Rainbow (default)', viridis: 'Viridis', inferno: 'Inferno', ice: 'Ice', redgreen: 'Red / green', coolwarm: 'Blue / orange', fire: 'Fire' };
   const cmap = n => { const st = (MAPS[n] || MAPS.turbo).map(hex); return t => { t = Math.max(0, Math.min(1, t)); const x = t * (st.length - 1), i = Math.min(st.length - 2, Math.floor(x)), f = x - i, a = st[i], b = st[i + 1]; return [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f, a[2] + (b[2] - a[2]) * f]; }; };
 
   // ------------------------------------------------------------ surface catalogue
@@ -119,7 +119,7 @@ const SFX = (() => {
     const c = CAT.find(x => x.id === st.cur) || CAT[0]; spec = c.get(st.D, st);
     $$('#sx-nav button').forEach(b => { const cc = CAT.find(x => x.id === b.dataset.id); b.classList.toggle('on', b.dataset.id === st.cur); b.classList.toggle('off', !cc.get(st.D, st)); });
     $('.sx-win').style.display = c.win ? '' : 'none';
-    const cm = st.cmUser || (c.div ? 'redgreen' : 'calm'); $('#sx-cm').value = cm; st.cm = cm;
+    const cm = st.cmUser || (c.div ? 'redgreen' : 'turbo'); $('#sx-cm').value = cm; st.cm = cm;
     const demo = (st.D.opt && st.D.opt.demo) || (st.D.px && st.D.px.demo);
     $('#sx-note').innerHTML = (st.D.opt && st.D.opt.ok ? `options from <b>${esc(st.D.opt.underlying)}</b>` : 'no option data') + (demo ? ' &middot; <b class="amber">DEMO data</b>' : '');
     if (!spec) { grid = null; showEmpty(c); readPanel(c); return; }
@@ -258,14 +258,21 @@ const SFX = (() => {
     const cs = [$('#sx-s1'), $('#sx-s2')]; if (!built || !grid) { cs.forEach(c => { const g = c.getContext('2d'); g.clearRect(0, 0, c.width, c.height); }); return; }
     const i = h ? h.i : Math.floor(grid.x.length / 2), j = h ? h.j : 0, zf = spec.zf || f2;
     const line = (cv, xs, ys, title, mi, xf) => {
-      const w = cv.clientWidth, hh = cv.clientHeight; if (!w || !hh) return; const dpr = window.devicePixelRatio || 1; cv.width = w * dpr; cv.height = hh * dpr; const g = cv.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.fillStyle = '#0a1018'; g.fillRect(0, 0, w, hh);
-      const L = 44, R = 10, T = 20, B = 16, pw = w - L - R, ph = hh - T - B; let lo = Math.min(...ys), hi = Math.max(...ys); if (hi === lo) { hi += 1; lo -= 1; } const pad = (hi - lo) * .1; lo -= pad; hi += pad;
-      g.strokeStyle = '#161616'; g.fillStyle = '#7f8da0'; g.font = '10px JetBrains Mono,monospace'; g.textAlign = 'right'; g.textBaseline = 'middle';
-      for (let q = 0; q <= 3; q++) { const v = lo + (hi - lo) * q / 3, y = T + ph - q / 3 * ph; g.beginPath(); g.moveTo(L, y); g.lineTo(L + pw, y); g.stroke(); g.fillText(zf(v), L - 4, y); }
-      g.strokeStyle = '#e8e8e8'; g.lineWidth = 1.6; g.beginPath(); ys.forEach((v, k) => { const x = L + k / (ys.length - 1 || 1) * pw, y = T + ph - (v - lo) / (hi - lo) * ph; k ? g.lineTo(x, y) : g.moveTo(x, y); }); g.stroke();
-      const mx = L + mi / (ys.length - 1 || 1) * pw, my = T + ph - (ys[mi] - lo) / (hi - lo) * ph; g.fillStyle = '#fff'; g.beginPath(); g.arc(mx, my, 3.5, 0, 7); g.fill();
-      g.fillStyle = '#d7dee8'; g.textAlign = 'left'; g.font = '600 11px Inter,sans-serif'; g.fillText(title, L, 10); g.fillStyle = '#7f8da0'; g.font = '10px JetBrains Mono,monospace'; g.textAlign = 'center'; g.textBaseline = 'top';
-      const n = Math.min(3, xs.length); for (let q = 0; q < n; q++) { const k = Math.round(q / (n - 1 || 1) * (xs.length - 1)); g.fillText(typeof xs[k] === 'number' ? (xf || f2)(xs[k]) : String(xs[k]), L + k / (xs.length - 1 || 1) * pw, T + ph + 3); }
+      const w = cv.clientWidth, hh = cv.clientHeight; if (!w || !hh) return; const dpr = window.devicePixelRatio || 1; cv.width = w * dpr; cv.height = hh * dpr; const g = cv.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, w, hh);
+      const L = 12, R = 12, T = 34, B = 22, pw = w - L - R, ph = hh - T - B; let lo = Math.min(...ys), hi = Math.max(...ys); if (hi === lo) { hi += 1; lo -= 1; } const pad = (hi - lo) * .12; lo -= pad; hi += pad;
+      const X = k => L + k / (ys.length - 1 || 1) * pw, Y = v => T + ph - (v - lo) / (hi - lo) * ph;
+      // rainbow gradient left to right, the same colours as the surface
+      const f = cmap(st.cm), gr = g.createLinearGradient(L, 0, L + pw, 0); for (let q = 0; q <= 8; q++) { const c = f(q / 8); gr.addColorStop(q / 8, `rgb(${c[0] * 255 | 0},${c[1] * 255 | 0},${c[2] * 255 | 0})`); }
+      const fl = g.createLinearGradient(0, T, 0, T + ph); fl.addColorStop(0, 'rgba(255,255,255,.14)'); fl.addColorStop(1, 'rgba(255,255,255,0)');
+      g.beginPath(); ys.forEach((v, k) => k ? g.lineTo(X(k), Y(v)) : g.moveTo(X(k), Y(v))); g.lineTo(X(ys.length - 1), T + ph); g.lineTo(X(0), T + ph); g.closePath(); g.fillStyle = fl; g.fill();
+      g.strokeStyle = '#1c1c1c'; g.lineWidth = 1; g.beginPath(); g.moveTo(L, T + ph + .5); g.lineTo(L + pw, T + ph + .5); g.stroke();
+      g.strokeStyle = gr; g.lineWidth = 2.4; g.lineJoin = 'round'; g.beginPath(); ys.forEach((v, k) => k ? g.lineTo(X(k), Y(v)) : g.moveTo(X(k), Y(v))); g.stroke();
+      const mx = X(mi), my = Y(ys[mi]); g.strokeStyle = 'rgba(255,255,255,.18)'; g.setLineDash([3, 4]); g.beginPath(); g.moveTo(mx, T); g.lineTo(mx, T + ph); g.stroke(); g.setLineDash([]);
+      g.fillStyle = '#000'; g.strokeStyle = '#fff'; g.lineWidth = 2; g.beginPath(); g.arc(mx, my, 4.5, 0, 7); g.fill(); g.stroke();
+      g.textBaseline = 'alphabetic'; g.textAlign = 'left'; g.fillStyle = '#8b8b8b'; g.font = '600 10px Inter,sans-serif'; g.fillText(title.toUpperCase(), L, 14);
+      g.textAlign = 'right'; g.fillStyle = '#fff'; g.font = '600 15px JetBrains Mono,monospace'; g.fillText(zf(ys[mi]), w - R, 18);
+      g.font = '10px JetBrains Mono,monospace'; g.fillStyle = '#6f6f6f'; g.textBaseline = 'top';
+      const lab = k => typeof xs[k] === 'number' ? (xf || f2)(xs[k]) : String(xs[k]); g.textAlign = 'left'; g.fillText(lab(0), L, T + ph + 6); g.textAlign = 'right'; g.fillText(lab(xs.length - 1), L + pw, T + ph + 6); g.textAlign = 'center'; if (mi > 1 && mi < xs.length - 2) g.fillText(lab(mi), mx, T + ph + 6);
     };
     const xv = grid.x[i], yv = grid.y[j];
     line(cs[0], grid.x, grid.z[j], `${spec.yl || 'row'}: ${yv}  (across ${spec.xl || 'x'})`, i, spec.xf);
