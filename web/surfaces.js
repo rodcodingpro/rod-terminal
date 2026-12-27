@@ -11,6 +11,7 @@ const SFX = (() => {
   // ------------------------------------------------------------ colour maps
   const hex = h => [parseInt(h.slice(1, 3), 16) / 255, parseInt(h.slice(3, 5), 16) / 255, parseInt(h.slice(5, 7), 16) / 255];
   const MAPS = {
+    lux: ['#050505', '#2a1208', '#7a2e0e', '#c9651c', '#f2a65a', '#fff1dc'],
     turbo: ['#30123b', '#4662d7', '#36aaf9', '#1ae4b6', '#72fe5e', '#c7ef34', '#faba39', '#f66b19', '#c82803', '#7a0403'],
     viridis: ['#440154', '#414487', '#2a788e', '#22a884', '#7ad151', '#fde725'],
     inferno: ['#000004', '#420a68', '#932667', '#dd513a', '#fca50a', '#fcffa4'],
@@ -19,7 +20,7 @@ const SFX = (() => {
     coolwarm: ['#3b6cff', '#2a3f8f', '#10161f', '#8f4a1a', '#ff8a1f'],
     fire: ['#10090a', '#5b1a1a', '#b3341d', '#ee8a1f', '#fff1a8'],
   };
-  const MAPN = { turbo: 'Rainbow', viridis: 'Viridis', inferno: 'Inferno', ice: 'Ice', redgreen: 'Red / green', coolwarm: 'Blue / orange', fire: 'Fire' };
+  const MAPN = { lux: 'Premium', turbo: 'Rainbow', viridis: 'Viridis', inferno: 'Inferno', ice: 'Ice', redgreen: 'Red / green', coolwarm: 'Blue / orange', fire: 'Fire' };
   const cmap = n => { const st = (MAPS[n] || MAPS.turbo).map(hex); return t => { t = Math.max(0, Math.min(1, t)); const x = t * (st.length - 1), i = Math.min(st.length - 2, Math.floor(x)), f = x - i, a = st[i], b = st[i + 1]; return [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f, a[2] + (b[2] - a[2]) * f]; }; };
 
   // ------------------------------------------------------------ surface catalogue
@@ -116,7 +117,7 @@ const SFX = (() => {
     const c = CAT.find(x => x.id === st.cur) || CAT[0]; spec = c.get(st.D, st);
     $$('#sx-nav button').forEach(b => { const cc = CAT.find(x => x.id === b.dataset.id); b.classList.toggle('on', b.dataset.id === st.cur); b.classList.toggle('off', !cc.get(st.D, st)); });
     $('.sx-win').style.display = c.win ? '' : 'none';
-    const cm = st.cmUser || (c.div ? 'redgreen' : 'turbo'); $('#sx-cm').value = cm; st.cm = cm;
+    const cm = st.cmUser || (c.div ? 'redgreen' : 'lux'); $('#sx-cm').value = cm; st.cm = cm;
     const demo = (st.D.opt && st.D.opt.demo) || (st.D.px && st.D.px.demo);
     $('#sx-note').innerHTML = (st.D.opt && st.D.opt.ok ? `options from <b>${esc(st.D.opt.underlying)}</b>` : 'no option data') + (demo ? ' &middot; <b class="amber">DEMO data</b>' : '');
     if (!spec) { grid = null; showEmpty(c); readPanel(c); return; }
@@ -159,12 +160,12 @@ const SFX = (() => {
   // ------------------------------------------------------------ 3D scene
   function ensureThree() {
     if (three) return; const W = () => gl.parentElement.clientWidth, H = () => gl.parentElement.clientHeight;
-    const renderer = new THREE.WebGLRenderer({ canvas: gl, antialias: true, alpha: false }); renderer.setClearColor(0x070b12, 1); renderer.outputColorSpace = THREE.LinearSRGBColorSpace; renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
+    const renderer = new THREE.WebGLRenderer({ canvas: gl, antialias: true, alpha: false }); renderer.setClearColor(0x000000, 1); renderer.outputColorSpace = THREE.LinearSRGBColorSpace; renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
     const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(38, 1, .05, 100);
     scene.add(new THREE.AmbientLight(0xffffff, .78)); const dl = new THREE.DirectionalLight(0xffffff, .55); dl.position.set(-2, 4, 3); scene.add(dl);
     const rig = { az: -.62, el: .6, dist: 4.3, tx: 0, ty: .35, tz: 0 }, T = { renderer, scene, cam, rig, group: new THREE.Group(), auto: st.auto, zs: st.zs, mesh: null, hpt: null, dirty: true, running: false, base: { x: 2, z: 2 } };
     scene.add(T.group); T.hpt = new THREE.Mesh(new THREE.SphereGeometry(.028, 14, 10), new THREE.MeshBasicMaterial({ color: 0xffffff })); T.hpt.visible = false; scene.add(T.hpt);
-    const sprite = (txt, col = '#9fb0c4', sz = .17) => { const c = document.createElement('canvas'); c.width = 256; c.height = 64; const g = c.getContext('2d'); g.font = '600 30px Inter,Arial,sans-serif'; g.fillStyle = col; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(txt, 128, 34); const t = new THREE.CanvasTexture(c); t.minFilter = THREE.LinearFilter; const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, depthTest: false, transparent: true })); s.scale.set(sz * 4, sz, 1); s.renderOrder = 10; return s; };
+    const sprite = (txt, col = '#b5b5b5', sz = .17) => { const c = document.createElement('canvas'); c.width = 256; c.height = 64; const g = c.getContext('2d'); g.font = '600 30px Inter,Arial,sans-serif'; g.fillStyle = col; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(txt, 128, 34); const t = new THREE.CanvasTexture(c); t.minFilter = THREE.LinearFilter; const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, depthTest: false, transparent: true })); s.scale.set(sz * 4, sz, 1); s.renderOrder = 10; return s; };
     T.resize = () => { const w = W(), h = H(); if (!w || !h) return; renderer.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix(); T.dirty = true; };
     const place = () => { const { az, el, dist } = rig; cam.position.set(rig.tx + dist * Math.cos(el) * Math.sin(az), rig.ty + dist * Math.sin(el), rig.tz + dist * Math.cos(el) * Math.cos(az)); cam.lookAt(rig.tx, rig.ty, rig.tz); };
     T.view = v => { const P = { iso: [-.62, .6, 4.3], top: [0, 1.5, 4.6], front: [0, .12, 4.3], side: [-Math.PI / 2, .12, 4.3] }[v]; if (!P) return; T.anim = { from: { az: rig.az, el: rig.el, dist: rig.dist }, to: { az: P[0], el: P[1], dist: P[2] }, t0: performance.now() }; T.dirty = true; T.start(); };
@@ -178,19 +179,19 @@ const SFX = (() => {
       const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(pos, 3)); geo.setAttribute('color', new THREE.BufferAttribute(col, 3)); geo.setIndex(idx); geo.computeVertexNormals();
       const mesh = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide })); T.mesh = mesh; T.group.add(mesh); T.nx = nx; T.ny = ny; T.pos = pos;
       if (st.wire) { const lp = []; const step = Math.max(1, g.k); for (let j = 0; j < ny; j += step) for (let i = 0; i < nx - 1; i++) { const a = (j * nx + i) * 3, b = a + 3; lp.push(pos[a], pos[a + 1] + .002, pos[a + 2], pos[b], pos[b + 1] + .002, pos[b + 2]); } for (let i = 0; i < nx; i += step) for (let j = 0; j < ny - 1; j++) { const a = (j * nx + i) * 3, b = a + nx * 3; lp.push(pos[a], pos[a + 1] + .002, pos[a + 2], pos[b], pos[b + 1] + .002, pos[b + 2]); }
-        const lg = new THREE.BufferGeometry(); lg.setAttribute('position', new THREE.Float32BufferAttribute(lp, 3)); T.group.add(new THREE.LineSegments(lg, new THREE.LineBasicMaterial({ color: 0x000000, transparent: true, opacity: .28 }))); }
+        const lg = new THREE.BufferGeometry(); lg.setAttribute('position', new THREE.Float32BufferAttribute(lp, 3)); T.group.add(new THREE.LineSegments(lg, new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: .10 }))); }
       // floor, box, ticks
       const bx = T.base.x / 2, bz = T.base.z / 2, ed = [], ln = (a, b) => ed.push(...a, ...b);
       ln([-bx, 0, -bz], [bx, 0, -bz]); ln([bx, 0, -bz], [bx, 0, bz]); ln([bx, 0, bz], [-bx, 0, bz]); ln([-bx, 0, bz], [-bx, 0, -bz]);
       ln([-bx, 0, -bz], [-bx, H0, -bz]); ln([bx, 0, -bz], [bx, H0, -bz]); ln([-bx, H0, -bz], [bx, H0, -bz]); ln([-bx, H0, -bz], [-bx, H0, bz]); ln([-bx, 0, bz], [-bx, H0, bz]);
       for (let q = 1; q < 5; q++) { const y = q / 5 * H0; ln([-bx, y, -bz], [bx, y, -bz]); ln([-bx, y, -bz], [-bx, y, bz]); }
-      const eg = new THREE.BufferGeometry(); eg.setAttribute('position', new THREE.Float32BufferAttribute(ed, 3)); T.group.add(new THREE.LineSegments(eg, new THREE.LineBasicMaterial({ color: 0x3b4a5f, transparent: true, opacity: .8 })));
+      const eg = new THREE.BufferGeometry(); eg.setAttribute('position', new THREE.Float32BufferAttribute(ed, 3)); T.group.add(new THREE.LineSegments(eg, new THREE.LineBasicMaterial({ color: 0x4a4a4a, transparent: true, opacity: .7 })));
       const xs = sp.xs, nxl = Math.min(g.x.length, 7);
       for (let q = 0; q < nxl; q++) { const i = Math.round(q / (nxl - 1 || 1) * (g.x.length - 1)), v = g.x[i], s = sprite(typeof v === 'number' ? (sp.xf || f2)(v) : String(v)); s.position.set((i / (g.x.length - 1 || 1) - .5) * T.base.x, -.02, bz + .17); T.group.add(s); }
       const nyl = Math.min(g.y.length, 8);
-      for (let q = 0; q < nyl; q++) { const j = Math.round(q / (nyl - 1 || 1) * (g.y.length - 1)), s = sprite(String(g.y[j]), '#9fb0c4', .15); s.position.set(-bx - .24, -.02, (j / (g.y.length - 1 || 1) - .5) * T.base.z); T.group.add(s); }
-      const zf = sp.zf || f2; for (let q = 0; q <= 4; q++) { const s = sprite(zf(g.lo + (g.hi - g.lo) * q / 4), '#7f8da0', .14); s.position.set(-bx - .22, q / 4 * H0, bz + .02); T.group.add(s); }
-      const lx = sprite(sp.xl || '', '#e5edf7', .17); lx.position.set(0, -.02, bz + .42); T.group.add(lx); const ly = sprite(sp.yl || '', '#e5edf7', .17); ly.position.set(-bx - .6, -.02, 0); T.group.add(ly);
+      for (let q = 0; q < nyl; q++) { const j = Math.round(q / (nyl - 1 || 1) * (g.y.length - 1)), s = sprite(String(g.y[j]), '#b5b5b5', .15); s.position.set(-bx - .24, -.02, (j / (g.y.length - 1 || 1) - .5) * T.base.z); T.group.add(s); }
+      const zf = sp.zf || f2; for (let q = 0; q <= 4; q++) { const s = sprite(zf(g.lo + (g.hi - g.lo) * q / 4), '#8a8a8a', .14); s.position.set(-bx - .22, q / 4 * H0, bz + .02); T.group.add(s); }
+      const lx = sprite(sp.xl || '', '#f2f2f2', .17); lx.position.set(0, -.02, bz + .42); T.group.add(lx); const ly = sprite(sp.yl || '', '#f2f2f2', .17); ly.position.set(-bx - .6, -.02, 0); T.group.add(ly);
       if (sp.mark != null && typeof g.x[0] === 'number') { const x0 = g.x[0], x1 = g.x[g.x.length - 1], u = (sp.mark - x0) / (x1 - x0 || 1); if (u > 0 && u < 1) { const xx = (u - .5) * T.base.x, mg = new THREE.BufferGeometry(); mg.setAttribute('position', new THREE.Float32BufferAttribute([xx, 0, -bz, xx, H0, -bz, xx, H0, -bz, xx, H0, bz, xx, H0, bz, xx, 0, bz], 3)); T.group.add(new THREE.LineSegments(mg, new THREE.LineBasicMaterial({ color: 0xffd23f, transparent: true, opacity: .9 }))); const ms = sprite('spot ' + (sp.xf || f2)(sp.mark), '#ffd23f', .16); ms.position.set(xx, H0 + .08, -bz); T.group.add(ms); } }
       T.group.scale.y = T.zs; T.hpt.visible = false; T.dirty = true; T.start();
     };
@@ -237,7 +238,7 @@ const SFX = (() => {
     g.font = '10px Inter,sans-serif'; g.fillStyle = '#8a97a8'; g.textBaseline = 'middle'; g.textAlign = 'right';
     const sy = Math.max(1, Math.ceil(ny / (ph / 16))); for (let j = 0; j < ny; j += sy) g.fillText(String(grid.y[j]), L - 6, T + (ny - 1 - j) * ch + ch / 2);
     g.textAlign = 'center'; g.textBaseline = 'top'; const sx = Math.max(1, Math.ceil(nx / (pw / 56))); for (let i = 0; i < nx; i += sx) { const v = grid.x[i]; g.fillText(typeof v === 'number' ? (spec.xf || f2)(v) : String(v), L + i * cw + cw / 2, T + ph + 6); }
-    g.fillStyle = '#e5edf7'; g.font = '600 11px Inter,sans-serif'; g.fillText(spec.xl || '', L + pw / 2, T + ph + 26); g.save(); g.translate(14, T + ph / 2); g.rotate(-Math.PI / 2); g.fillText(spec.yl || '', 0, 0); g.restore();
+    g.fillStyle = '#f2f2f2'; g.font = '600 11px Inter,sans-serif'; g.fillText(spec.xl || '', L + pw / 2, T + ph + 26); g.save(); g.translate(14, T + ph / 2); g.rotate(-Math.PI / 2); g.fillText(spec.yl || '', 0, 0); g.restore();
     if (spec.cells && cw > 38 && ch > 15) { g.font = '10px JetBrains Mono,monospace'; g.textBaseline = 'middle'; for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) { const t = norm(grid, Z[j][i]); g.fillStyle = t > .78 || t < .22 ? '#fff' : '#cdd7e4'; g.fillText(zf(Z[j][i]).replace(' bp', ''), L + i * cw + cw / 2, T + (ny - 1 - j) * ch + ch / 2); } }
     if (spec.mark != null && typeof grid.x[0] === 'number') { const u = (spec.mark - grid.x[0]) / (grid.x[nx - 1] - grid.x[0] || 1); if (u > 0 && u < 1) { g.strokeStyle = '#ffd23f'; g.setLineDash([4, 3]); g.beginPath(); g.moveTo(L + u * pw, T); g.lineTo(L + u * pw, T + ph); g.stroke(); g.setLineDash([]); } }
     if (hov) { g.strokeStyle = '#fff'; g.lineWidth = 1.5; g.strokeRect(L + hov.i * cw, T + (ny - 1 - hov.j) * ch, cw, ch); }
@@ -257,11 +258,11 @@ const SFX = (() => {
     const line = (cv, xs, ys, title, mi, xf) => {
       const w = cv.clientWidth, hh = cv.clientHeight; if (!w || !hh) return; const dpr = window.devicePixelRatio || 1; cv.width = w * dpr; cv.height = hh * dpr; const g = cv.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.fillStyle = '#0a1018'; g.fillRect(0, 0, w, hh);
       const L = 44, R = 10, T = 20, B = 16, pw = w - L - R, ph = hh - T - B; let lo = Math.min(...ys), hi = Math.max(...ys); if (hi === lo) { hi += 1; lo -= 1; } const pad = (hi - lo) * .1; lo -= pad; hi += pad;
-      g.strokeStyle = '#1b2735'; g.fillStyle = '#7f8da0'; g.font = '10px JetBrains Mono,monospace'; g.textAlign = 'right'; g.textBaseline = 'middle';
+      g.strokeStyle = '#1b2735'; g.fillStyle = '#8a8a8a'; g.font = '10px JetBrains Mono,monospace'; g.textAlign = 'right'; g.textBaseline = 'middle';
       for (let q = 0; q <= 3; q++) { const v = lo + (hi - lo) * q / 3, y = T + ph - q / 3 * ph; g.beginPath(); g.moveTo(L, y); g.lineTo(L + pw, y); g.stroke(); g.fillText(zf(v), L - 4, y); }
       g.strokeStyle = '#f59e0b'; g.lineWidth = 1.8; g.beginPath(); ys.forEach((v, k) => { const x = L + k / (ys.length - 1 || 1) * pw, y = T + ph - (v - lo) / (hi - lo) * ph; k ? g.lineTo(x, y) : g.moveTo(x, y); }); g.stroke();
       const mx = L + mi / (ys.length - 1 || 1) * pw, my = T + ph - (ys[mi] - lo) / (hi - lo) * ph; g.fillStyle = '#fff'; g.beginPath(); g.arc(mx, my, 3.5, 0, 7); g.fill();
-      g.fillStyle = '#d7dee8'; g.textAlign = 'left'; g.font = '600 11px Inter,sans-serif'; g.fillText(title, L, 10); g.fillStyle = '#7f8da0'; g.font = '10px JetBrains Mono,monospace'; g.textAlign = 'center'; g.textBaseline = 'top';
+      g.fillStyle = '#d7dee8'; g.textAlign = 'left'; g.font = '600 11px Inter,sans-serif'; g.fillText(title, L, 10); g.fillStyle = '#8a8a8a'; g.font = '10px JetBrains Mono,monospace'; g.textAlign = 'center'; g.textBaseline = 'top';
       const n = Math.min(5, xs.length); for (let q = 0; q < n; q++) { const k = Math.round(q / (n - 1 || 1) * (xs.length - 1)); g.fillText(typeof xs[k] === 'number' ? (xf || f2)(xs[k]) : String(xs[k]), L + k / (xs.length - 1 || 1) * pw, T + ph + 3); }
     };
     const xv = grid.x[i], yv = grid.y[j];
