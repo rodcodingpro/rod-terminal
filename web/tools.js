@@ -546,11 +546,7 @@ function chSelected() {
   const be = side === 'call' ? K + mid : K - mid;
   el.innerHTML = head + `<p class="chx-price">$${f2(mid)} <span>per share · $${f2(mid * 100, 0)} per contract</span></p>
     <div class="chx-gr">${bx('DELTA', delta, 2, 1)}${bx('GAMMA', gamma, 3, mx('gamma'))}${bx('THETA', theta, 2, mx('theta'), true)}${bx('VEGA', vega, 2, mx('vega'))}${bx('RHO', rho, 2, mx('rho'))}</div>
-    <p><b>Delta:</b> moves about $${f2(Math.abs(delta))} for each $1 in ${d.underlying}. Chance of finishing in the money: ${pc(g('pitm'), 0)}.</p>
-    <p><b>Gamma:</b> delta changes by ${f2(gamma, 3)} for each $1 move.</p>
-    <p><b>Theta:</b> loses $${f2(Math.abs(theta * 100), 0)} a day if nothing moves.</p>
-    <p><b>Vega:</b> +1 vol point adds $${f2(vega * 100, 0)}. This option's IV is ${pc(iv)}.</p>
-    <p><b>Buyer</b> pays $${f2(mid * 100, 0)} and breaks even at ${f2(be)}. <b>Seller</b> keeps $${f2(mid * 100, 0)} unless ${d.underlying} ends ${side === 'call' ? 'above' : 'below'} ${f2(be)}.</p>`;
+    <table class="chx-dl"><tr><td>Breakeven</td><td>${f2(be)}</td></tr><tr><td>Chance in the money</td><td>${pc(g('pitm'), 0)}</td></tr><tr><td>Cost per contract</td><td>$${f2(mid * 100, 0)}</td></tr><tr><td>Theta per day</td><td>-$${f2(Math.abs(theta * 100), 0)}</td></tr><tr><td>Vega per vol point</td><td>$${f2(vega * 100, 0)}</td></tr><tr><td>IV</td><td>${pc(iv)}</td></tr></table>`;
 }
 function chReading() {
   const d = CH.d, side = CH.side, i = CH.i, o = side === 'call' ? d.calls : d.puts, K = d.strikes[i], g = k => o[k][i];

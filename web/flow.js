@@ -571,7 +571,7 @@ const FLOW = (() => {
          Colour <select class="fl-map">${opts([['yor', 'Yellow, orange, red (default)'], ['bookmap', 'Bookmap (blue, yellow, orange, red)'], ['inferno', 'Inferno'], ['ice', 'Ice'], ['green', 'Matrix'], ['gray', 'Gray']], c.hmMap)}</select>
          Contrast <input type="range" class="fl-con" min="0.3" max="3" step="0.05" value="${c.hmContrast || 1}"> Noise cut <input type="range" class="fl-flo" min="0" max="0.5" step="0.01" value="${c.hmFloor == null ? .12 : c.hmFloor}" title="Hide small orders so only the big walls glow"> More bubbles <input type="range" class="fl-bpn" min="1" max="60" step="1" value="${100 - (c.bpPct || 70)}" title="Slide right = more bubbles per minute"> Bubble size <input type="range" class="fl-bub" min="0.3" max="3" step="0.1" value="${c.bpScale || 1}" title="Make bubbles bigger or smaller"> <label><input type="checkbox" class="fl-num" ${c.bpLabels === true ? 'checked' : ''}> numbers</label> <label><input type="checkbox" class="fl-vol" ${c.hmVol !== false ? 'checked' : ''}> volume</label> <label><input type="checkbox" class="fl-cvd" ${c.hmCvd !== false ? 'checked' : ''}> CVD</label> <label><input type="checkbox" class="fl-tr" ${c.hmTrades !== false ? 'checked' : ''}> trades</label> <button class="fl-set mini on">SETTINGS</button>`;
     el.innerHTML = `<div class="controls fl-ctl">Source <select class="fl-src"><option value="live">Live: Binance (real trades + order book)</option><option value="est">${kind === 'hm' ? 'Volume heat from 1m candles (estimated, works for NQ/ES)' : 'Estimated from 1m candles (not real)'}</option><option value="demo">Simulated demo</option></select>
-      Symbol <input class="fl-sym" size="9" value="" placeholder="btcusdt" title="Binance symbol: btcusdt, ethusdt, solusdt..."> <button class="fl-go on">START</button><button class="fl-stop">STOP</button> <span class="fl-status dim"></span></div>
+      Symbol <input class="fl-sym" size="9" value="" placeholder="btcusdt" title="Binance symbol: btcusdt, ethusdt, solusdt..."> <button class="fl-go on">START</button><button class="fl-stop">STOP</button> <span class="fl-status dim"></span> <span class="fl-spd"></span></div>
       <div class="controls fl-ctl">${extra}</div>${kind === 'fp' ? '<details class="fl-cust"><summary>CUSTOMIZE FOOTPRINT</summary><div class="fl-grid"></div></details>' : advHTML(c, opts)}<canvas id="c-${kind}" class="fl-cv"></canvas>${kind === 'hm' ? '<div class="fl-drawer" hidden></div>' : ''}`;
     $('.fl-go', el).onclick = () => { R.tab = kind; sync(el); paneStatus(); start(); }; $('.fl-stop', el).onclick = () => stop();
     const on = (sel, ev, fn) => { const e = $(sel, el); if (e) e[ev] = fn; };
@@ -633,6 +633,19 @@ const FLOW = (() => {
     if (!h1) { h1 = document.createElement('select'); h1.id = 'fl-src'; h1.hidden = true; h1.innerHTML = s.innerHTML; document.body.appendChild(h1); h2 = document.createElement('input'); h2.id = 'fl-sym'; h2.hidden = true; document.body.appendChild(h2); }
     h1.value = s.value; h2.value = y.value;
   }
+  // spread + tape speed (live, from the book and the trades we already receive)
+  function spdTick() {
+    const els = $$('.fl-spd'); if (!els.length) return;
+    let bb = null, ba = null;
+    if (R.bmap && R.bmap.size && R.amap && R.amap.size) { R.bmap.forEach((_, p) => { if (bb == null || p > bb) bb = p; }); R.amap.forEach((_, p) => { if (ba == null || p < ba) ba = p; }); }
+    else if (R.book && R.book.b && R.book.b[0] && R.book.a && R.book.a[0]) { bb = R.book.b[0][0]; ba = R.book.a[0][0]; }
+    const now = Date.now(), W = 10000; let n = 0, q = 0, i = R.trades.length - 1;
+    for (; i >= 0 && now - R.trades[i].t <= W; i--) { n++; q += R.trades[i].q; }
+    const live = R.src !== 'est' && n > 0, sp = bb != null && ba != null ? ba - bb : null;
+    const html = (sp != null && sp >= 0 ? `<span class="dim">SPREAD</span> <b>${sp.toFixed(sp < 1 ? 4 : 2)}</b> <span class="dim">(${(R.base ? sp / R.base : 0).toFixed(1)} ticks)</span>` : '') + (live ? ` <span class="dim">TAPE</span> <b>${(n / (W / 1000)).toFixed(1)}</b> <span class="dim">trades/s</span> <b>${(q / (W / 1000)).toFixed(q / (W / 1000) < 10 ? 1 : 0)}</b> <span class="dim">size/s</span>` : '');
+    els.forEach(e => { e.innerHTML = html; });
+  }
+  setInterval(spdTick, 1000);
   function paneStatus() { $$('.fl-status').forEach(e => { e.id = ''; }); const e = $(`#tab-${R.tab} .fl-status`); if (e) e.id = 'fl-status'; status(R.status); }
   function open(kind) {
     pane(kind); R.tab = kind; const el = $('#tab-' + kind), mapped = mapSym(S.sym), srcSel = $('.fl-src', el), symIn = $('.fl-sym', el);

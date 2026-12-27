@@ -669,6 +669,7 @@ const PC = (() => {
   function drawLevels(ctx, pw, Y, mainH) {
     if (!st.showLevels || !st.levels.length) return; ctx.save(); ctx.font = '600 10px ' + FONT.split(' ').slice(1).join(' '); ctx.textBaseline = 'middle'; ctx.textAlign = 'right';
     const items = [];
+    { const rg = st.levels.filter(l => /^(Expected range|Range) (top|bottom)/.test(l.label || '')); if (rg.length === 2) { const ya = Y(rg[0].price), yb = Y(rg[1].price), y0 = Math.max(0, Math.min(ya, yb)), y1 = Math.min(mainH, Math.max(ya, yb)); if (y1 > y0) { ctx.fillStyle = 'rgba(182,242,60,.06)'; ctx.fillRect(0, y0, pw, y1 - y0); } } }
     for (const lv of st.levels) { const y = Y(lv.price); if (!(y > 4 && y < mainH - 4)) continue; const c = lv.color || LV_COL[lv.kind] || '#06b6d4', major = ['resistance', 'support', 'flip', 'magnet'].includes(lv.kind); items.push({ lv, y, c, major }); }
     for (const it of items) { ctx.strokeStyle = it.c; ctx.lineWidth = it.major ? 1.1 : .8; ctx.setLineDash(it.major ? [7, 5] : [2, 5]); ctx.globalAlpha = it.major ? .6 : .35; ctx.beginPath(); ctx.moveTo(0, it.y); ctx.lineTo(pw, it.y); ctx.stroke(); }
     ctx.globalAlpha = 1; ctx.setLineDash([]); let prev = -99;

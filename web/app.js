@@ -565,3 +565,6 @@ window.addEventListener('keydown', e => { if (e.key === 'Escape' && document.bod
 
 // Quant tabs: change any setting and it recalculates by itself (no RUN/LOAD click)
 (() => { let dt = 0; document.addEventListener('change', e => { const bar = e.target.closest && e.target.closest('.lb-bar'); if (!bar) return; if (!['mc', 'var', 'qa', 'port'].includes(S.tab)) return; const go = bar.querySelector('.lb-go'); if (!go) return; clearTimeout(dt); dt = setTimeout(() => go.click(), 500); }); })();
+
+// data only: hide long teaching notes (errors and warnings stay)
+setInterval(() => { document.querySelectorAll('.note:not(.warn),.chx-note,.vd-note,.sx-note,.sg-how').forEach(e => { if (!e.classList.contains('expl') && e.textContent.length > 110 && !/error|unavailable|not available|No gamma|No valid/i.test(e.textContent)) e.classList.add('expl'); }); }, 1500);
