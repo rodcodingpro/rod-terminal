@@ -95,7 +95,8 @@ async function status() {
 
 // ------------------------------------------------------------------ watchlist, tape, gauges
 const _w = x => x.split(/\s+/).filter(Boolean);
-const WL_DEF = { v: 3, active: 'Futures', lists: {
+const WL_DEF = { v: 4, active: 'Key', lists: {
+  'Key': ['NQ=F', 'ES=F', 'MNQ=F', 'MES=F', 'YM=F', 'QQQ', 'SPY', '^VIX', '^VXN', 'BTC-USD'],
   'Futures': _w('NQ=F ES=F MNQ=F MES=F YM=F MYM=F RTY=F M2K=F GC=F MGC=F SI=F HG=F PL=F PA=F CL=F BZ=F NG=F RB=F HO=F ZN=F ZB=F ZF=F ZT=F ZC=F ZW=F ZS=F ZL=F ZM=F KC=F CT=F SB=F CC=F LE=F HE=F 6E=F 6B=F 6J=F 6A=F 6C=F 6S=F BTC=F ETH=F'),
   'CME contracts': _w('MNQZ26.CME NQZ26.CME ESZ26.CME MESZ26.CME YMZ26.CME RTYZ26.CME MNQH27.CME NQH27.CME ESH27.CME'),
   'Index futures': ['MNQ=F', 'NQ=F', 'ES=F', 'MES=F'],
@@ -110,12 +111,14 @@ let WL = LS.get('rod.watchlists', WL_DEF);
 // one-time refresh of the built-in lists (keeps the user's own lists and extra symbols)
 if (!WL.v || WL.v < WL_DEF.v) {
   const old = WL.lists || {}, o = {};
-  for (const k in WL_DEF.lists) o[k] = k === 'My list' && old[k] ? old[k] : [...WL_DEF.lists[k]];
+  for (const k in WL_DEF.lists) o[k] = (k === 'My list' || k === 'Key') && old[k] ? old[k] : [...WL_DEF.lists[k]];
   for (const k in old) if (!(k in o) && !['FX', 'Forex'].includes(k)) o[k] = old[k];
-  WL = { v: WL_DEF.v, active: o[WL.active] ? WL.active : 'Futures', lists: o }; LS.set('rod.watchlists', WL);
+  WL = { v: WL_DEF.v, active: o[WL.active] ? WL.active : 'Key', lists: o, open: WL.open }; LS.set('rod.watchlists', WL);
 }
+if (!WL.open) WL.open = ['Key', 'Futures']; WL.full = WL.full || [];
+const wlVis = () => { const o = []; for (const n in WL.lists) if (WL.open.includes(n)) o.push(...(WL.full.includes(n) ? WL.lists[n] : WL.lists[n].slice(0, WL_CAP))); return [...new Set(o)]; };
 const GAUGE_SYMS = ['^VIX', '^VXN', '^TNX', 'DX-Y.NYB'];
-const wlSort = { k: null, dir: 1 };
+const wlSort = { k: null, dir: 1 }, WL_CAP = 8;
 const wlSave = () => LS.set('rod.watchlists', WL);
 function renderWLTabs() {
   $('#wl-tabs').innerHTML = Object.keys(WL.lists).map(n => `<button class="${n === WL.active ? 'on' : ''}" data-wl="${n}">${n}<span>${WL.lists[n].length}</span></button>`).join('');
@@ -143,22 +146,29 @@ function tickCell(sym) {
   td.textContent = px(q.symbol, q.last); td.className = ''; void td.offsetWidth; td.className = tickCls(sym);
 }
 function renderWatch() {
-  let list = [...(WL.lists[WL.active] || [])];
-  if (wlSort.k) list.sort((a, b) => { const qa = S.quotes[a] || {}, qb = S.quotes[b] || {}; const va = wlSort.k === 'symbol' ? a : qa[wlSort.k], vb = wlSort.k === 'symbol' ? b : qb[wlSort.k]; return (va > vb ? 1 : va < vb ? -1 : 0) * wlSort.dir; });
-  $('#watch tbody').innerHTML = list.map(sym => { const q = S.quotes[sym];
-    return `<tr data-s="${sym}" draggable="true" class="${sym === S.sym ? 'sel' : ''}"><td><span class="grip">⋮⋮</span>${LOGOS.html(sym, 22)}<span class="wl-nm"><b>${sym}</b><small>${LOGOS.name(sym)}</small></span>${window.PAPER && PAPER.account.pos[sym] ? ' <i class="pdot" title="open paper position"></i>' : ''}</td><td class="${tickCls(sym)}">${q ? px(q.symbol, q.last) : '…'}</td><td class="${q ? cls(q.change_pct) : ''}">${q ? (q.change_pct * 100).toFixed(2) + '%' : ''}<b class="wl-x" data-x="${sym}" title="remove">✕</b></td></tr>`; }).join('')
-    || '<tr><td colspan="3" class="dim">Empty list: search above to add symbols.</td></tr>';
+  const row = (sym, ln) => { const q = S.quotes[sym];
+    return `<tr data-s="${sym}" data-l="${ln}" draggable="true" class="${sym === S.sym ? 'sel' : ''}"><td><span class="grip">⋮⋮</span>${LOGOS.html(sym, 22)}<span class="wl-nm"><b>${sym}</b><small>${LOGOS.name(sym)}</small></span>${window.PAPER && PAPER.account.pos[sym] ? ' <i class="pdot" title="open paper position"></i>' : ''}</td><td class="${tickCls(sym)}">${q ? px(q.symbol, q.last) : '…'}</td><td class="${q ? cls(q.change_pct) : ''}">${q ? (q.change_pct * 100).toFixed(2) + '%' : ''}<b class="wl-x" data-x="${sym}" data-l="${ln}" title="remove">✕</b></td></tr>`; };
+  let html = '';
+  for (const n in WL.lists) {
+    const open = WL.open.includes(n), full = WL.full.includes(n); let list = [...WL.lists[n]];
+    if (wlSort.k) list.sort((a, b) => { const qa = S.quotes[a] || {}, qb = S.quotes[b] || {}; const va = wlSort.k === 'symbol' ? a : qa[wlSort.k], vb = wlSort.k === 'symbol' ? b : qb[wlSort.k]; return (va > vb ? 1 : va < vb ? -1 : 0) * wlSort.dir; });
+    html += `<tr class="wl-sec ${open ? 'open' : ''}" data-sec="${n}"><td colspan="3"><i class="wl-car"></i><b>${n.toUpperCase()}</b><span class="wl-n">${list.length}</span><button class="wl-plus" data-plus="${n}" title="Add a symbol to ${n}">+</button></td></tr>`;
+    if (open) { html += (full ? list : list.slice(0, WL_CAP)).map(sym => row(sym, n)).join(''); if (list.length > WL_CAP) html += `<tr class="wl-more" data-more="${n}"><td colspan="3">${full ? 'Show less' : 'Show all ' + list.length}</td></tr>`; if (!list.length) html += '<tr><td colspan="3" class="dim">Empty. Press + to add.</td></tr>'; }
+  }
+  $('#watch tbody').innerHTML = html;
   $$('#watch tr[data-s]').forEach(tr => tr.onclick = e => { if (e.target.dataset.x) return; userSymbol(tr.dataset.s); });
-  $$('#watch [data-x]').forEach(x => x.onclick = () => { WL.lists[WL.active] = WL.lists[WL.active].filter(s => s !== x.dataset.x); wlSave(); renderWLTabs(); renderWatch(); });
-  // drag rows to reorder (or drop on another list's tab to copy it there)
+  $$('#watch [data-x]').forEach(x => x.onclick = () => { const ln = x.dataset.l; WL.lists[ln] = WL.lists[ln].filter(s => s !== x.dataset.x); wlSave(); renderWLTabs(); renderWatch(); });
+  $$('#watch tr.wl-sec').forEach(tr => tr.onclick = e => { const n = tr.dataset.sec; if (e.target.closest('.wl-plus')) { WL.active = n; if (!WL.open.includes(n)) WL.open.push(n); wlSave(); renderWatch(); const q = $('#wl-q'); q.placeholder = 'Add to ' + n + ': type a name or symbol…'; q.focus(); return; } WL.open = WL.open.includes(n) ? WL.open.filter(x => x !== n) : [...WL.open, n]; wlSave(); renderWatch(); watch(); });
+  $$('#watch tr.wl-more').forEach(tr => tr.onclick = () => { const n = tr.dataset.more; WL.full = WL.full.includes(n) ? WL.full.filter(x => x !== n) : [...WL.full, n]; wlSave(); renderWatch(); watch(); });
+  // drag rows to reorder inside a section (dropping on another section copies the symbol there)
   $$('#watch tr[data-s]').forEach(tr => {
-    tr.ondragstart = e => { e.dataTransfer.setData('text/plain', tr.dataset.s); e.dataTransfer.effectAllowed = 'move'; tr.classList.add('dragging'); };
+    tr.ondragstart = e => { e.dataTransfer.setData('text/plain', tr.dataset.s); e.dataTransfer.setData('text/list', tr.dataset.l); e.dataTransfer.effectAllowed = 'move'; tr.classList.add('dragging'); };
     tr.ondragend = () => { tr.classList.remove('dragging'); $$('#watch tr').forEach(x => x.classList.remove('drop-above', 'drop-below')); };
     tr.ondragover = e => { e.preventDefault(); const r = tr.getBoundingClientRect(), below = e.clientY > r.top + r.height / 2; $$('#watch tr').forEach(x => x.classList.remove('drop-above', 'drop-below')); tr.classList.add(below ? 'drop-below' : 'drop-above'); };
     tr.ondrop = e => {
-      e.preventDefault(); const from = e.dataTransfer.getData('text/plain'), to = tr.dataset.s; if (!from || from === to) return;
-      const r = tr.getBoundingClientRect(), below = e.clientY > r.top + r.height / 2, l = WL.lists[WL.active].filter(x => x !== from);
-      l.splice(l.indexOf(to) + (below ? 1 : 0), 0, from); WL.lists[WL.active] = l; wlSort.k = null; wlSave(); renderWatch();
+      e.preventDefault(); const from = e.dataTransfer.getData('text/plain'), fl = e.dataTransfer.getData('text/list'), to = tr.dataset.s, ln = tr.dataset.l; if (!from || from === to) return;
+      const r = tr.getBoundingClientRect(), below = e.clientY > r.top + r.height / 2, l = WL.lists[ln].filter(x => x !== from);
+      l.splice(l.indexOf(to) + (below ? 1 : 0), 0, from); WL.lists[ln] = l; wlSort.k = null; wlSave(); renderWatch();
     };
   });
   $$('#watch th[data-k]').forEach(th => { th.classList.toggle('sorted', wlSort.k === th.dataset.k); th.onclick = () => { wlSort.dir = wlSort.k === th.dataset.k ? -wlSort.dir : 1; wlSort.k = th.dataset.k; renderWatch(); }; });
@@ -174,8 +184,8 @@ $('#gh').addEventListener('click', e => { if (e.target.id === 'gh-pick') { GH.pi
 $('#gh-chips').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; const s = b.dataset.s; GH.hid = GH.hid.includes(s) ? GH.hid.filter(x => x !== s) : [...GH.hid, s]; ghSave(); });
 async function watch() {
   try {
-    const list = WL.lists[WL.active] || [];
-    const syms = [...new Set([...list, ...GAUGE_SYMS, ...(window.PAPER ? Object.keys(PAPER.account.pos) : [])])];
+    const list = WL.lists.Key || [];
+    const syms = [...new Set([...wlVis(), ...list, ...GAUGE_SYMS, ...(window.PAPER ? Object.keys(PAPER.account.pos) : [])])];
     const qs = await api('watchlist?s=' + encodeURIComponent(syms.join(',')));
     const now = Date.now();
     qs.forEach(q => { if (q.error && (S.quotes[q.symbol] || !q.last)) return; noteTick(q.symbol, q.last); q._t = now; S.quotes[q.symbol] = q; if (window.PAPER && q.symbol !== S.sym) PAPER.feed(q.symbol, q.last); });

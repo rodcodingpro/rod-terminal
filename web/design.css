@@ -1120,3 +1120,17 @@ body,#app,main,.panel,.card,.pane,#watch,.insights,.cx,[class*="panel"]{backgrou
 #topbar .cbtn{border-radius:12px;border-color:#1d1d1d;background:#0b0b0b;transition:border-color .18s,background .18s,transform .18s}
 #topbar .cbtn:hover{border-color:#555}
 #topbar .cbtn:active{transform:scale(.95)}
+
+/* ===== WATCHLIST v2: one list, sections, + buttons ===== */
+#wl-tabs{display:none}
+#wl-h .mini#wl-new{display:none}
+#watch .wl-sec td{padding:14px 12px 6px;border:0;background:transparent;cursor:pointer;font:700 10.5px Inter,system-ui,sans-serif;letter-spacing:.16em;color:#8a8a8a;white-space:nowrap}
+#watch .wl-sec:hover td{color:#fff}
+#watch .wl-sec b{font-weight:700}
+#watch .wl-car{display:inline-block;width:6px;height:6px;border-right:1.6px solid currentColor;border-bottom:1.6px solid currentColor;transform:rotate(-45deg);margin:0 10px 1px 2px;transition:transform .2s}
+#watch .wl-sec.open .wl-car{transform:rotate(45deg)}
+#watch .wl-n{margin-left:8px;color:#555;font-weight:600;letter-spacing:0}
+#watch .wl-plus{float:right;width:22px;height:22px;line-height:18px;padding:0;border-radius:7px;border:1px solid #2a2a2a;background:#0b0b0b;color:#9a9a9a;font:400 16px Inter,sans-serif;cursor:pointer;transition:all .15s}
+#watch .wl-plus:hover{background:#f2f2f2;color:#000;border-color:#f2f2f2;transform:scale(1.08)}
+#watch .wl-more td{padding:6px 12px 4px;text-align:center;color:#6a6a6a;font-size:11px;cursor:pointer;border:0}
+#watch .wl-more:hover td{color:#fff}
