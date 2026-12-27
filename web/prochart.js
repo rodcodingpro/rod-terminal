@@ -71,13 +71,20 @@ const PC = (() => {
     dist: { g: 'Volatility', label: 'Distance from SMA %', info: 'How far price is from its average', pane: true, p: { len: 50 }, color: '#fbbf24' },
     er: { g: 'Volatility', label: 'Efficiency ratio', info: 'Trend (1) vs noise (0)', pane: true, p: { len: 10 }, color: '#94a3b8' },
   };
-  const DEFAULT_INDS = [
+  const DEFAULT_INDS = [   // a clean chart for new accounts: nothing but volume. Add what you want from INDICATORS.
+    { kind: 'vwap', p: { bands: 2 }, color: '#f59e0b', on: false, tf: 'all' },
+    { kind: 'sma', p: { len: 20 }, color: '#f59e0b', on: false, tf: 'daily' },
+    { kind: 'sma', p: { len: 50 }, color: '#3b82f6', on: false, tf: 'daily' },
+    { kind: 'sma', p: { len: 200 }, color: '#a855f7', on: false, tf: 'daily' },
+    { kind: 'vol', p: {}, color: '#64748b', on: true, tf: 'all' },
+  ];
+  const OLD_DEFAULT_INDS = JSON.stringify([
     { kind: 'vwap', p: { bands: 2 }, color: '#f59e0b', on: true, tf: 'all' },
     { kind: 'sma', p: { len: 20 }, color: '#f59e0b', on: true, tf: 'daily' },
     { kind: 'sma', p: { len: 50 }, color: '#3b82f6', on: true, tf: 'daily' },
     { kind: 'sma', p: { len: 200 }, color: '#a855f7', on: true, tf: 'daily' },
     { kind: 'vol', p: {}, color: '#64748b', on: true, tf: 'all' },
-  ];
+  ]);
 
   function compute(ind, d, ppy) {
     const p = ind.p, c = d.c, col = ind.color || KINDS[ind.kind].color, out = { lines: [], fills: [], hist: [], hlines: [], range: null, label: '' };
@@ -89,8 +96,6 @@ const PC = (() => {
         out.fills.push({ up: u, dn: l, color: col + '14' }); L(u); L(l); L(m, col, { dash: [4, 3] }); out.label = `BB ${p.len} ${p.mult}`; break; }
       case 'vwap': {
         if (!d.vwap) { out.label = 'VWAP (intraday only)'; break; }
-        if (p.bands >= 2) out.fills.push({ up: d.up2, dn: d.dn2, color: 'rgba(6,182,212,.05)', sess: true });
-        if (p.bands >= 1) out.fills.push({ up: d.up1, dn: d.dn1, color: 'rgba(168,85,247,.07)', sess: true });
         if (p.bands >= 2) { L(d.up2, '#06b6d4', { dash: [2, 3], sess: true }); L(d.dn2, '#06b6d4', { dash: [2, 3], sess: true }); }
         if (p.bands >= 1) { L(d.up1, '#a855f7', { dash: [4, 3], sess: true }); L(d.dn1, '#a855f7', { dash: [4, 3], sess: true }); }
         L(d.vwap, col, { width: 1.6, sess: true }); out.label = 'VWAP'; break;
@@ -170,7 +175,7 @@ const PC = (() => {
 
   // ============================================================ state
   const st = {
-    cv: null, d: null, meta: {}, inds: LS.get('qt.inds', DEFAULT_INDS), views: {}, view: null,
+    cv: null, d: null, meta: {}, inds: (() => { const v = LS.get('qt.inds', null); return !v || JSON.stringify(v) === OLD_DEFAULT_INDS ? JSON.parse(JSON.stringify(DEFAULT_INDS)) : v; })(), views: {}, view: null,
     tool: 'cursor', drawings: [], sel: null, creating: null, measure: null, magnet: LS.get('qt.magnet', false),
     levels: [], showLevels: LS.get('qt.levels2', false), locked: false, hidden: false, legendMin: LS.get('qt.legendMin', false), mouse: null, drag: null, g: null, raf: 0, comp: [],
   };
@@ -669,7 +674,6 @@ const PC = (() => {
   function drawLevels(ctx, pw, Y, mainH) {
     if (!st.showLevels || !st.levels.length) return; ctx.save(); ctx.font = '600 10px ' + FONT.split(' ').slice(1).join(' '); ctx.textBaseline = 'middle'; ctx.textAlign = 'right';
     const items = [];
-    { const rg = st.levels.filter(l => /^(Expected range|Range) (top|bottom)/.test(l.label || '')); if (rg.length === 2) { const ya = Y(rg[0].price), yb = Y(rg[1].price), y0 = Math.max(0, Math.min(ya, yb)), y1 = Math.min(mainH, Math.max(ya, yb)); if (y1 > y0) { ctx.fillStyle = 'rgba(182,242,60,.06)'; ctx.fillRect(0, y0, pw, y1 - y0); } } }
     for (const lv of st.levels) { const y = Y(lv.price); if (!(y > 4 && y < mainH - 4)) continue; const c = lv.color || LV_COL[lv.kind] || '#06b6d4', major = ['resistance', 'support', 'flip', 'magnet'].includes(lv.kind); items.push({ lv, y, c, major }); }
     for (const it of items) { ctx.strokeStyle = it.c; ctx.lineWidth = it.major ? 1.1 : .8; ctx.setLineDash(it.major ? [7, 5] : [2, 5]); ctx.globalAlpha = it.major ? .6 : .35; ctx.beginPath(); ctx.moveTo(0, it.y); ctx.lineTo(pw, it.y); ctx.stroke(); }
     ctx.globalAlpha = 1; ctx.setLineDash([]); let prev = -99;

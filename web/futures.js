@@ -65,7 +65,7 @@ const WS = (() => {
     bar.addEventListener('click', e => { if (e.target.closest('#ws-add')) { editor(null); return; } if (e.target.closest('.cws-e')) { editor(custom()); return; } const b = e.target.closest('button[data-ws]'); if (b) set(b.dataset.ws); });
     bar.addEventListener('contextmenu', e => { const b = e.target.closest('.cws'); if (b) { e.preventDefault(); const c = cws.find(x => x.id === b.dataset.ws); if (c) editor(c); } });
   }
-  return { set, of, has, first, refresh, applyLayout, wire, renderC, get cur() { return cur; } };
+  return { set, of, has, first, refresh, applyLayout, wire, renderC, edit: c => editor(c || null), customs: () => cws, get cur() { return cur; } };
 })();
 
 
