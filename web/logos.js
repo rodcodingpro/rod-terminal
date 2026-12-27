@@ -61,12 +61,13 @@ const LOGOS = (() => {
   };
   const sources = sym => {
     const m = M[sym] || [], dom = m[1], out = [], a = art(sym);
-    if (a) out.push(a);
+    if (a && !dom) out.push(a);
     if (/=X$/.test(sym)) { const c = FX[sym.slice(0, 3)]; if (c) out.push(`https://flagcdn.com/w80/${c}.png`); }
     if (/-USD$/.test(sym)) out.push(`https://assets.coincap.io/assets/icons/${sym.replace('-USD', '').toLowerCase()}@2x.png`, `https://cdn.jsdelivr.net/gh/spothq/cryptocurrency-icons@master/128/color/${sym.replace('-USD', '').toLowerCase()}.png`);
     else if (!/[=^]/.test(sym)) out.push(`https://financialmodelingprep.com/image-stock/${sym.replace(/\..*$/, '')}.png`);
     const ed = dom || (/^XL[A-Z]$/.test(sym) || /^(SPY|DIA|MDY|SLV|KRE|KBE|XBI|XOP|XHB|XRT|XME|GDX)$/.test(sym) ? 'ssga.com' : /^V[A-Z]{2,3}$/.test(sym) ? 'vanguard.com' : /^ARK[A-Z]$/.test(sym) ? 'ark-funds.com' : /^(IVV|EF[A-Z]|EW[A-Z]|IY[A-Z]|IJ[A-Z]|IB[A-Z]|SH[VY])$/.test(sym) ? 'ishares.com' : /^(QQQ[A-Z]?|RSP|SPLG)$/.test(sym) ? 'invesco.com' : '');
-    if (ed) out.push(`https://www.google.com/s2/favicons?domain=${ed}&sz=128`);
+    if (ed) out.push(`https://www.google.com/s2/favicons?domain=${ed}&sz=128`, `https://icons.duckduckgo.com/ip3/${ed}.ico`);
+    if (a && dom) out.push(a);
     if (/^\^/.test(sym)) out.push(ART.idx);
     else if (!/[=]/.test(sym) && /^[A-Z]{3,5}$/.test(sym) && /^(XL[A-Z]|SOX[A-Z]|SMH|SOXX|ARK[A-Z]|VT[A-Z]*|V[A-Z]{2}|I[A-Z]{3}|TQQQ|SQQQ|SPXL|SPXS|UPRO|SDS|SSO|TNA|TZA|USO|UNG|SLV|GDX|GDXJ|HYG|LQD|AGG|BND|EEM|EFA|FXI|KWEB|XBI|IBIT|FBTC|BITO|ETHA|SCHD|JEPI|JEPQ|DIA|IWM|TLT|IEF|SHY)$/.test(sym)) out.push(ART.etf);
     return out;

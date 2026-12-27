@@ -1164,3 +1164,16 @@ body,#app,main,.panel,.card,.pane,#watch,.insights,.cx,[class*="panel"]{backgrou
 #topbar #btn-appfull,#topbar #btn-watch{font-size:0!important;display:inline-flex;align-items:center;justify-content:center}
 #topbar #btn-appfull *,#topbar #btn-watch *{font-size:0}
 #topbar #btn-appfull svg,#topbar #btn-watch svg{width:16px;height:16px}
+
+/* ===== smaller Insights squares + smaller watchlist rows ===== */
+#ins-cards .vd-c,.vd-c{padding:9px 12px;border-radius:9px}
+#ins-cards .vd-l{font-size:9px;letter-spacing:.14em}
+#ins-cards .vd-s{font-size:10.5px;line-height:1.35}
+#ins-cards .vd-big{font-size:17px!important}
+#ins-cards{gap:8px}
+#watch td{padding-top:5px!important;padding-bottom:5px!important}
+#watch tr[data-s] td{font-size:12px}
+#watch .wl-nm b{font-size:12px}
+#watch .wl-nm small{font-size:9.5px}
+#watch .lg{--lg:18px!important;width:18px;height:18px;min-width:18px}
+#watch .wl-sec td{padding-top:10px!important}

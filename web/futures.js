@@ -356,7 +356,7 @@ const FX = (() => {
       ${det('siz', 'Position size', 'risk per trade, 1.5 x ATR stop', sizer_html)}
       ${det('qd', 'Quant dashboard', 'the numbers behind the insights, in plain words', qd_html)}
       </div>`;
-    { const box = $('#ins-cards'), card = (k, v, s2, col) => `<div class="vd-c"><div class="vd-l">${k}</div><div class="vd-big" style="font-size:24px;margin-top:8px${col ? ';color:' + col : ''}">${v}</div><div class="vd-s">${s2}</div></div>`;
+    { const box = $('#ins-cards'), card = (k, v, s2, col) => `<div class="vd-c"><div class="vd-l">${k}</div><div class="vd-big" style="font-size:17px;margin-top:4px${col ? ';color:' + col : ''}">${v}</div><div class="vd-s">${s2}</div></div>`;
       const sh1 = shd && shd.rows ? shd.rows.find(r => r.label === '1 year') : null, shv = sh1 && sh1.sharpe != null ? sh1.sharpe : null;
       const szv = sz.contracts > 0 ? sz.contracts + ' contract' + (sz.contracts > 1 ? 's' : '') : sz.micro_contracts > 0 ? sz.micro_contracts + ' micro' : '0 (too small)';
       const base = [card('SHARPE RATIO (1Y)', shv == null ? '…' : shv.toFixed(2), shv == null ? 'loading' : shv > 1 ? 'Good. Return per unit of risk.' : shv > 0 ? 'Positive, but weak for the risk.' : 'Negative: lost money for the risk taken.', shv == null ? '' : shv > 1 ? '#22c55e' : shv > 0 ? '#f59e0b' : '#ef4444'),
