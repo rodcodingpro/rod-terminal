@@ -1042,3 +1042,10 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid 
 #topbar .intervals button{min-width:30px;padding:0 7px}
 #topbar .status{gap:6px}
 #topbar .brand{padding-right:0}
+
+/* ===== All black. Text is grey and turns white when the mouse is over it. No logo in the top bar. ===== */
+#topbar .brand{display:none}
+:root{--bg:#000;--panel:#000;--panel2:#050505;--head:#000;--input:#0a0a0a;--btn:#0a0a0a;--row:#000;--hover:#111;--line:#1c1c1c;--line2:#2a2a2a;--text:#b5b5b5;--dim:#707070}
+body,#app,main,.panel,.card,.pane,#watch,.insights,.cx,[class*="panel"]{background-color:#000}
+.dim,.small,label,th,summary,button,a,.tab,[data-ws],.chip,.mini,.cbtn,li,.tf-i,.sec-h,h3,h4,.kpi-l{transition:color .15s}
+.dim:hover,.small:hover,label:hover,th:hover,summary:hover,button:hover,a:hover,.tab:hover,[data-ws]:hover,.chip:hover,.mini:hover,.cbtn:hover,li:hover>span,.tf-i:hover,#watch tr:hover .wl-nm,#watch tr:hover .wl-nm *,#watch tr:hover .wl-sub{color:#fff}
