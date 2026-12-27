@@ -24,6 +24,7 @@ from . import surfaces as SF
 from . import rithmic as RT
 from . import range_model as RG
 from . import meanrev as MR
+from . import voldesk as VD
 from . import research as RS
 from .data import WATCHLIST, MarketData
 
@@ -306,6 +307,19 @@ class API:
         out = RG.expected_range(df, vol, SG.VOL_NAME.get(vsym, "VIX"))
         out["symbol"] = s
         out["demo"] = bool(self.md.demo)
+        c[s] = (time.time(), out)
+        return out
+
+    def voldesk(self, q):
+        """Volatility desk for the Quant tab (fear gauges, IV vs realized, forecast, straddle edge, Greeks)."""
+        s = q.get("s", ["NQ=F"])[0].upper()
+        c = getattr(self, "_vd_cache", None)
+        if c is None:
+            c = self._vd_cache = {}
+        hit = c.get(s)
+        if hit and time.time() - hit[0] < 120:
+            return hit[1]
+        out = VD.report(self.md, s, self.PROXY, self.VOLIDX)
         c[s] = (time.time(), out)
         return out
 

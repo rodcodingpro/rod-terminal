@@ -583,7 +583,74 @@ function chReading() {
 }
 
 // ================================================================ QUANT ANALYSIS
+
+// ================================================================ volatility desk (top of Quant analysis)
+const VD_X = v => String(v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+function vdDial(rank, color) { const r = rank == null ? 0 : Math.max(0, Math.min(1, rank)); return `<svg width="132" height="78" viewBox="0 0 140 80"><path d="M10 70 A60 60 0 0 1 130 70" fill="none" stroke="#262626" stroke-width="10" stroke-linecap="round"/><path d="M10 70 A60 60 0 0 1 130 70" fill="none" stroke="${color}" stroke-width="10" stroke-linecap="round" stroke-dasharray="${(r * 189).toFixed(0)} 189"/><text x="70" y="66" text-anchor="middle" fill="#e5e5e5" font-size="18" font-weight="700" font-family="JetBrains Mono,monospace">${rank == null ? '-' : (r * 100).toFixed(0) + '%'}</text></svg>`; }
+function vdGauge(name, sub, g) {
+  if (!g) return `<div class="vd-c"><div class="vd-l">${name}</div><p class="vd-s">no data</p></div>`;
+  const col = g.rank == null ? '#8a8a8a' : g.rank > .66 ? '#ef4444' : g.rank > .33 ? '#f59e0b' : '#22c55e', sg = v => v == null ? '-' : `<b class="${v >= 0 ? 'vd-up' : 'vd-dn'}">${v >= 0 ? '+' : '−'}${Math.abs(v).toFixed(1)}</b>`;
+  const lab = g.rank == null ? '' : g.rank > .66 ? 'high fear' : g.rank > .33 ? 'medium fear' : 'calm side';
+  return `<div class="vd-c"><div class="vd-l">${name} · ${sub}</div><div class="vd-g">${vdDial(g.rank, col)}<div><div class="vd-big">${g.last.toFixed(2)}</div><div class="vd-s">5 days ${sg(g.chg5)} · 1 month ${sg(g.chg21)}</div></div></div><div class="vd-s">1-year rank ${g.rank == null ? '-' : (g.rank * 100).toFixed(0) + '%'}: ${lab} · range ${g.lo.toFixed(1)} – ${g.hi.toFixed(1)}</div></div>`;
+}
+function vdTerm(t) {
+  if (!t || t.length < 2) return '<div class="vd-s">no term data</div>';
+  const W = 280, H = 90, lo = Math.min(...t.map(x => x.iv)), hi = Math.max(...t.map(x => x.iv)), sp = hi - lo || 1, xs = i => 30 + i * (W - 60) / (t.length - 1), ys = v => 70 - (v - lo) / sp * 50;
+  let h = `<svg viewBox="0 -4 ${W} ${H}" width="100%"><polyline fill="none" stroke="#a3e635" stroke-width="2.5" points="${t.map((x, i) => xs(i) + ',' + ys(x.iv)).join(' ')}"/>`;
+  t.forEach((x, i) => { h += `<circle cx="${xs(i)}" cy="${ys(x.iv)}" r="4" fill="#a3e635"/><text x="${xs(i)}" y="${ys(x.iv) - 8}" fill="#e5e5e5" font-size="10.5" text-anchor="middle" font-family="JetBrains Mono,monospace">${x.iv.toFixed(1)}</text><text x="${xs(i)}" y="86" fill="#8a8a8a" font-size="10.5" text-anchor="middle">${x.days}d</text>`; });
+  return h + '</svg>';
+}
+function vdChart(H) {
+  if (!H || !H.iv.length) return '<div class="vd-s">no history</div>';
+  const W = 945, Ht = 268, L = 20, R = 45, T = 20, B = 48, n = H.iv.length, all = H.iv.concat(H.rv), lo = Math.floor(Math.min(...all) / 5) * 5, hi = Math.ceil(Math.max(...all) / 5) * 5;
+  const X = i => L + i * (W - L - R) / (n - 1), Y = v => T + (hi - v) / (hi - lo) * (Ht - T - B), P = a => a.map((v, i) => X(i).toFixed(1) + ',' + Y(v).toFixed(1)).join(' ');
+  let h = `<svg viewBox="0 0 ${W} ${Ht}" width="100%" style="display:block">`;
+  for (let g = lo; g <= hi; g += Math.max(5, Math.round((hi - lo) / 4 / 5) * 5)) h += `<line x1="${L}" x2="${W - R}" y1="${Y(g)}" y2="${Y(g)}" stroke="#222"/><text x="${W - R + 6}" y="${Y(g) + 4}" fill="#8a8a8a" font-size="11" font-family="JetBrains Mono,monospace">${g}%</text>`;
+  // fill between the lines: green where implied is above realized, red where below
+  let i = 0; while (i < n - 1) { const pos = H.iv[i] >= H.rv[i]; let j = i; while (j < n - 1 && (H.iv[j + 1] >= H.rv[j + 1]) === pos) j++; if (j === i) j = i + 1;
+    const top = [], bot = []; for (let k = i; k <= j; k++) { top.push(X(k).toFixed(1) + ',' + Y(H.iv[k]).toFixed(1)); bot.unshift(X(k).toFixed(1) + ',' + Y(H.rv[k]).toFixed(1)); }
+    h += `<polygon fill="${pos ? '#22c55e' : '#ef4444'}" fill-opacity="${pos ? .2 : .3}" points="${top.concat(bot).join(' ')}"/>`; i = j; }
+  h += `<polyline fill="none" stroke="#a3e635" stroke-width="2.2" points="${P(H.iv)}"/><polyline fill="none" stroke="#60a5fa" stroke-width="2.2" points="${P(H.rv)}"/>`;
+  h += `<circle cx="${X(n - 1)}" cy="${Y(H.iv[n - 1])}" r="5" fill="#a3e635"/><circle cx="${X(n - 1)}" cy="${Y(H.rv[n - 1])}" r="5" fill="#60a5fa"/>`;
+  const mo = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']; let last = '';
+  H.dates.forEach((d, k) => { const m = d.slice(0, 7); if (m !== last && k % 1 === 0 && d.slice(8, 10) <= '07') { last = m; if (k > 4 && k < n - 8) h += `<text x="${X(k)}" y="${Ht - 28}" fill="#8a8a8a" font-size="11">${mo[+d.slice(5, 7) - 1]}</text>`; } });
+  h += `<rect x="${L + 4}" y="${Ht - 6}" width="12" height="4" fill="#a3e635"/><text x="${L + 22}" y="${Ht - 2}" fill="#e5e5e5" font-size="12">Implied (VIX / VXN)</text><rect x="${L + 170}" y="${Ht - 6}" width="12" height="4" fill="#60a5fa"/><text x="${L + 188}" y="${Ht - 2}" fill="#e5e5e5" font-size="12">Realized, 20 days</text></svg>`;
+  return h;
+}
+const vdRow = (a, b, cls = '') => `<div class="vd-r"><span>${a}</span><b class="vd-m ${cls}">${b}</b></div>`;
+async function volDesk() {
+  const box = $('#qa-desk'); if (!box) return;
+  let d; try { d = await api('voldesk?s=' + encodeURIComponent(S.sym)); } catch (e) { box.innerHTML = `<div class="vd-c"><p class="vd-s">Volatility desk error: ${VD_X(e.message)}</p></div>`; return; }
+  const g = d.gauges || {}, pr = d.prem, fc = d.forecast, st = d.straddle, gk = d.greeks, sk = d.skew, f1 = v => v == null ? '-' : v.toFixed(1), sgn = (v, dp = 1) => v == null ? '-' : (v >= 0 ? '+' : '−') + Math.abs(v).toFixed(dp);
+  const t = d.term || [], inv = t.length > 1 && t[0].iv > t[t.length - 1].iv * 1.02;
+  let score = null, verdict = 'Not enough data';
+  if (pr) { score = Math.round(100 * (.6 * pr.pctile + .4 * Math.max(0, Math.min(1, (pr.ratio - .8) / .8)))); verdict = score >= 65 ? 'Options are expensive' : score <= 35 ? 'Options are cheap' : 'Options are fairly priced'; }
+  const fearTxt = g.vxn ? `${g.vxn.rank > .66 ? 'High' : g.vxn.rank > .33 ? 'Medium' : 'Low'}. VXN rank ${(g.vxn.rank * 100).toFixed(0)}%${sk && sk.rr != null ? `. Puts ${sk.rr < -1 ? 'cost more than' : 'cost about the same as'} calls (risk reversal ${sgn(sk.rr)}).` : '.'}${g.vxn.rank > .8 ? ' Stress.' : ' Not a panic.'}` : 'No data.';
+  let h = `<div class="vd-top"><div><div class="vd-k">VOLATILITY DESK · ${VD_X(d.symbol)} via ${VD_X(d.proxy)} + ${VD_X(d.vol_name)}</div><h2>Are options cheap or expensive right now?</h2></div><div class="vd-s">${d.demo ? 'DEMO DATA · ' : ''}Yahoo, delayed about 10 min</div></div>`;
+  h += `<div class="vd-4">${vdGauge('VXN', 'NASDAQ-100 FEAR', g.vxn)}${vdGauge('VIX', 'S&amp;P 500 FEAR', g.vix)}
+    <div class="vd-c"><div class="vd-l">VXN − VIX GAP</div><div class="vd-big" style="margin-top:14px">${d.gap == null ? '-' : d.gap.toFixed(2)}</div><div class="vd-bar"><i style="width:${Math.max(0, Math.min(100, (d.gap || 0) * 10))}%"></i></div><div class="vd-sc"><span>0</span><span>normal 4 – 6</span><span>10</span></div><div class="vd-s">${d.gap == null ? '' : d.gap > 7 ? 'Nasdaq is much more nervous than S&amp;P.' : d.gap < 3 ? 'Nasdaq fear is close to S&amp;P fear.' : 'Nasdaq options cost more than S&amp;P. Nothing unusual.'}</div></div>
+    <div class="vd-c"><div class="vd-l">TERM STRUCTURE <span class="vd-pill ${inv ? 'bad' : 'good'}">${t.length > 1 ? (inv ? 'INVERTED' : 'NORMAL') : '-'}</span></div>${vdTerm(t)}<div class="vd-s">${inv ? 'Short-term options cost more: the market is nervous now.' : 'Short-term fear is below long-term fear. The market is calm.'}</div></div></div>`;
+  h += `<div class="vd-2"><div class="vd-c"><div class="vd-h"><div><b>Implied vs realized volatility</b><div class="vd-s">Green fill: options priced more movement than happened (sellers won). Red fill: options were cheap (buyers won).</div></div></div>${vdChart(d.hist)}</div>
+    <div class="vd-c"><b>Today's numbers</b><div class="vd-s">The edge idea from the video</div>${pr ? vdRow(`Implied vol (${VD_X(d.vol_name)})`, pr.iv.toFixed(1) + '%', 'lime') + vdRow('Realized, 20 days', pr.rv20.toFixed(1) + '%') + vdRow('Realized, 60 days', pr.rv60.toFixed(1) + '%') + vdRow('Variance premium', sgn(pr.premium) + ' pts', pr.premium >= 0 ? 'vd-up' : 'vd-dn') + vdRow('IV ÷ realized', pr.ratio.toFixed(2) + '×', pr.ratio >= 1 ? 'vd-up' : 'vd-dn') + vdRow('Average gap, 1 year', sgn(pr.avg_gap) + ' pts') + vdRow('Days IV above realized', (pr.pct_days * 100).toFixed(0) + '%') + vdRow('Premium percentile', (pr.pctile * 100).toFixed(0) + '%', 'amb') : '<div class="vd-s">no history</div>'}<div class="vd-s" style="margin-top:8px">When the gap has been positive for a long time, it tends to stay positive.</div></div></div>`;
+  const fcH = fc ? `<div class="vd-c"><b>Your volatility forecast</b><div class="vd-s">Models on the last years of ${VD_X(d.proxy)}, then a blend</div><div class="vd-r vd-hd"><span>MODEL</span><span>NEXT 30D · VS IV</span></div>${fc.models.map(m => vdRow(VD_X(m.name), `${m.vol.toFixed(1)}% <em class="${m.vs_iv == null ? '' : m.vs_iv <= 0 ? 'vd-up' : 'vd-dn'}">${sgn(m.vs_iv)}</em>`)).join('')}<div class="vd-blend"><b>Blend (forecast)</b><span class="vd-m lime"><b>${fc.blend.toFixed(1)}%</b> <em>${sgn(fc.blend_vs_iv)}</em></span></div>${vdRange(fc)}</div>` : '<div class="vd-c"><b>Your volatility forecast</b><p class="vd-s">no data</p></div>';
+  const stH = st ? `<div class="vd-c"><b>Straddle edge</b><div class="vd-s">ATM straddle, ${Math.round(st.days)} days, ${VD_X(d.proxy)} ${VD_X(st.strike.toFixed(0))}</div>${vdRow('Market price', '$' + st.price.toFixed(2)) + (st.fair != null ? vdRow('Fair value at forecast', '$' + st.fair.toFixed(2)) + vdRow('Edge for the seller', (st.edge >= 0 ? '+' : '−') + '$' + Math.abs(st.edge).toFixed(2) + ' / share', st.edge >= 0 ? 'vd-up' : 'vd-dn') + vdRow('Per contract (×100)', (st.contract >= 0 ? '+' : '−') + '$' + Math.abs(st.contract).toFixed(0), st.contract >= 0 ? 'vd-up' : 'vd-dn') : '') + vdRow('Break-even move', '±' + st.breakeven_pct.toFixed(1) + '%') + (st.move1s_pct != null ? vdRow('Expected move (1σ)', '±' + st.move1s_pct.toFixed(1) + '%') : '')}<div class="vd-risk"><b>RISK</b><span>A seller loses if ${VD_X(d.proxy)} moves more than ±${st.breakeven_pct.toFixed(1)}%. Gains are capped, losses are not. Use a basket and small size.</span></div></div>` : '<div class="vd-c"><b>Straddle edge</b><p class="vd-s">no option chain right now. Press refresh in a moment.</p></div>';
+  const bx = (n, v, w, c = '#a3e635', cls = '') => `<div class="vd-gk"><div class="vd-l">${n}</div><div class="vd-gv ${cls}">${v}</div><div class="vd-bar sm"><i style="width:${Math.max(3, Math.min(100, w))}%;background:${c}"></i></div></div>`;
+  const gkH = gk ? `<div class="vd-c"><b>Greeks · ATM call, ${Math.round(gk.days)} days</b><div class="vd-s">From the ${VD_X(d.proxy)} option chain (strike ${gk.strike.toFixed(0)})</div><div class="vd-g5">${bx('DELTA', gk.delta.toFixed(2), gk.delta * 100)}${bx('GAMMA', gk.gamma.toFixed(3), gk.gamma / .06 * 100)}${bx('THETA', sgn(gk.theta, 2), Math.abs(gk.theta) / 1.2 * 100, '#ef4444', 'vd-dn')}${bx('VEGA', gk.vega.toFixed(2), gk.vega / 1.5 * 100, '#60a5fa')}${bx('RHO', gk.rho.toFixed(2), gk.rho / 1 * 100, '#8a8a8a')}</div><div class="vd-s" style="margin-top:8px">Delta: ${sgn(gk.delta, 2)} per $1 in ${VD_X(d.proxy)}. Theta: you lose $${Math.abs(gk.theta * 100).toFixed(0)} a day per contract if nothing moves. Vega: ${sgn(gk.vega * 100, 0)} dollars per contract for each +1 point of IV.</div>${sk ? `<div class="vd-l" style="margin-top:12px">SKEW · FEAR INSIDE THE OPTIONS</div><div class="vd-g3"><div><span>25Δ put IV</span><b class="vd-m">${f1(sk.put25)}%</b></div><div><span>25Δ call IV</span><b class="vd-m">${f1(sk.call25)}%</b></div><div><span>Risk reversal</span><b class="vd-m ${sk.rr != null && sk.rr < 0 ? 'vd-dn' : 'vd-up'}">${sgn(sk.rr)}</b></div></div>` : ''}</div>` : '<div class="vd-c"><b>Greeks</b><p class="vd-s">no option chain right now.</p></div>';
+  h += `<div class="vd-3">${fcH}${stH}${gkH}</div>`;
+  const buy = gk ? `You pay a ${score != null && score >= 65 ? 'high' : 'fair'} price and lose $${Math.abs(gk.theta * 100).toFixed(0)} a day to time. You need a fast, big move. Information, not advice.` : 'Information, not advice.';
+  h += `<div class="vd-4b"><div class="vd-c vd-read"><div class="vd-l" style="color:#a3b86a">READING</div><div class="vd-vt">${verdict}</div><div class="vd-m" style="font-size:12px;color:#a3b86a">${score == null ? '' : 'score ' + score + ' / 100'}</div></div>
+    <div class="vd-c"><div class="vd-l">WHAT IT MEANS</div><p class="vd-p">${pr ? `Options price ${pr.iv.toFixed(1)}% movement. The market made ${pr.rv20.toFixed(1)}%. ${pr.premium > 0 ? 'Over time, that gap has paid sellers.' : 'Options are cheaper than the real movement: buyers have the edge.'}` : 'No data.'}</p></div>
+    <div class="vd-c"><div class="vd-l">FEAR LEVEL</div><p class="vd-p">${fearTxt}</p></div>
+    <div class="vd-c"><div class="vd-l">IF YOU BUY OPTIONS</div><p class="vd-p">${buy}</p></div></div>`;
+  box.innerHTML = h;
+}
+function vdRange(fc) {
+  const lo = Math.min(fc.lo, fc.iv || fc.lo) - 3, hi = Math.max(fc.hi, fc.iv || fc.hi) + 3, X = v => ((v - lo) / (hi - lo) * 360).toFixed(1);
+  return `<svg viewBox="0 0 360 64" width="100%" style="margin-top:12px"><rect x="0" y="22" width="360" height="10" rx="5" fill="#262626"/><rect x="${X(fc.lo)}" y="22" width="${Math.max(6, X(fc.hi) - X(fc.lo))}" height="10" rx="5" fill="#a3e635" fill-opacity=".4"/><rect x="${X(fc.blend)}" y="17" width="3" height="20" fill="#fff"/>${fc.iv ? `<rect x="${X(fc.iv)}" y="14" width="3" height="26" fill="#f59e0b"/><text x="${Math.min(318, +X(fc.iv) - 14)}" y="10" fill="#f59e0b" font-size="11">IV ${fc.iv.toFixed(1)}</text>` : ''}<text x="${+X(fc.blend) - 8}" y="12" fill="#e5e5e5" font-size="11">${fc.blend.toFixed(1)}</text><text x="${Math.max(30, +X(fc.lo))}" y="56" fill="#8a8a8a" font-size="11" text-anchor="end">low ${fc.lo.toFixed(0)}</text><text x="${Math.min(330, +X(fc.hi) + 4)}" y="56" fill="#8a8a8a" font-size="11">high ${fc.hi.toFixed(0)}</text></svg>`;
+}
+
 async function qaTab() {
+  volDesk();
   $('#tab-note').textContent = 'running diagnostics: Hurst, variance ratio, GARCH, hidden Markov regimes…';
   const d = await api('quant?s=' + encodeURIComponent(S.sym));
   const H = d.hurst, ac = d.acf, g = d.garch, hm = d.hmm, ds = d.dist, T = (t, c) => `<span class="tag ${c}">${t}</span>`;
