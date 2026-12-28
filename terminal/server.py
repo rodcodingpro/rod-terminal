@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import sys
+import threading
 import time
 import math
 import mimetypes
@@ -55,6 +56,7 @@ def clean(o):
 class API:
     def __init__(self, md: MarketData, ibkr=None):
         self.md, self.ibkr = md, ibkr
+        self._ol, self._olk, self._od = threading.Lock(), {}, {}
 
     # ---------------------------------------------------------------- endpoints
     def update_status(self, q):
@@ -95,7 +97,7 @@ class API:
         qt = self.md.quote(s)
         book = self.ibkr.depth(s) if self.ibkr else None
         # volume-at-price profile from today's 1-minute bars (what actually traded at each level)
-        df = self.md.bars(s, "1m", "1d")
+        df = self.md.cache.get(("dom", s), 20, lambda: self.md.bars(s, "1m", "1d"))
         tick = 0.25 if s.endswith("=F") else 0.01
         step = tick * (8 if s.endswith("=F") else 10)
         prof = {}
@@ -195,6 +197,9 @@ class API:
         return out
 
     def gamma(self, q):
+        return self._once(("gm", q.get("s", ["NQ=F"])[0].upper(), q.get("show", ["0.12"])[0], q.get("days", ["45"])[0]), 45, lambda: self._gamma(q))
+
+    def _gamma(self, q):
         """Gamma levels (call wall, put wall, gamma flip, magnet) from the ETF option chain, mapped to the futures price."""
         s = q.get("s", ["NQ=F"])[0].upper()
         proxy = self.PROXY.get(s, s)
@@ -294,15 +299,25 @@ class API:
                          "sharpe": (mu - rf) / sd if sd > 0 else None})
         return {"ok": True, "symbol": s, "rf": rf, "periods_per_year": k, "rows": rows, "as_of": str(c.index[-1])[:10]}
 
+    def _once(self, key, ttl, fn):
+        """Several charts asking for the same heavy result: work it out once and share it. Errors are not kept."""
+        with self._ol:
+            lk = self._olk.setdefault(key, threading.Lock())
+        with lk:
+            hit = self._od.get(key)
+            if hit and time.time() - hit[0] < ttl:
+                return hit[1]
+            out = fn()
+            if out.get("ok"):
+                self._od[key] = (time.time(), out)
+            return out
+
     def exprange(self, q):
+        return self._once(("rng", q.get("s", ["NQ=F"])[0]), 600, lambda: self._exprange(q))
+
+    def _exprange(self, q):
         """Expected high-low range of the next session: day + week + month + implied vol (VXN / VIX)."""
         s = q.get("s", ["NQ=F"])[0]
-        c = getattr(self, "_rng_cache", None)
-        if c is None:
-            c = self._rng_cache = {}
-        hit = c.get(s)
-        if hit and time.time() - hit[0] < 600:
-            return hit[1]
         df = self.md.bars(s, "1d", "10y")
         vsym = SG.VOL_FOR.get(s, "^VIX")
         try:
@@ -312,7 +327,6 @@ class API:
         out = RG.expected_range(df, vol, SG.VOL_NAME.get(vsym, "VIX"))
         out["symbol"] = s
         out["demo"] = bool(self.md.demo)
-        c[s] = (time.time(), out)
         return out
 
     def voldesk(self, q):

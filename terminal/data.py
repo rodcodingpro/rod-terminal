@@ -101,12 +101,48 @@ class MarketData:
         self.cache = Cache()
         self.errors: list[str] = []
         self._lastq: dict = {}
+        self._lv, self._active, self._live_lock = {}, {}, threading.Lock()   # live prices shared by all charts
         self._ydown_until, self._yreason = 0.0, ""          # set while Yahoo is failing (only used for the notice)
         self._last_src, self._src_since = "yahoo", time.time()
 
     # -------------------------------------------------------------- helpers
     _pool = None
     _down_until = 0.0
+
+    _fast_pool = None
+
+    # Yahoo blocks an app that asks too much ("Too many requests"). Then every request stops for a moment, so the block ends sooner.
+    _rl_until, _rl_wait = 0.0, 0
+
+    @staticmethod
+    def _guard(fn):
+        def run():
+            cls = MarketData
+            if time.time() < cls._rl_until:
+                raise ConnectionError("Yahoo is limiting requests (short pause)")
+            try:
+                r = fn()
+            except Exception as e:
+                if type(e).__name__ == "YFRateLimitError" and time.time() >= cls._rl_until:
+                    cls._rl_wait = min(60, cls._rl_wait * 2 or 8)
+                    cls._rl_until = time.time() + cls._rl_wait
+                raise
+            cls._rl_wait = 0
+            return r
+        return run
+
+    def _yfast(self, fn, timeout=15):
+        """Candles and live prices have their own workers, so slow option downloads never make a chart wait."""
+        from concurrent.futures import ThreadPoolExecutor, TimeoutError as FT
+        cls = MarketData
+        if cls._fast_pool is None:
+            cls._fast_pool = ThreadPoolExecutor(max_workers=6)
+        if cls._fast_pool._work_queue.qsize() > 24:
+            raise TimeoutError("Yahoo too slow (queue full)")
+        try:
+            return cls._fast_pool.submit(self._guard(fn)).result(timeout=timeout)
+        except FT:
+            raise TimeoutError(f"Yahoo took more than {timeout}s")
 
     def _y(self, fn, timeout=15):
         """Run a Yahoo call with a time limit. Few workers + fast fail, so a slow or blocked
@@ -121,7 +157,7 @@ class MarketData:
             cls._down_until = time.time() + 6
             raise TimeoutError("Yahoo too slow (queue full)")
         try:
-            r = cls._pool.submit(fn).result(timeout=timeout)
+            r = cls._pool.submit(self._guard(fn)).result(timeout=timeout)
             cls._fails = 0
             return r
         except FT:
@@ -138,8 +174,50 @@ class MarketData:
 
     # -------------------------------------------------------------- quotes
     # -------------------------------------------------------------- Yahoo health: the app only tells the user what happened
+    def _live(self, symbols, ttl):
+        """Live prices of many symbols with ONE Yahoo request. Every chart, the watchlist and paper trading share the answer."""
+        with self._live_lock:
+            now = time.time()
+            if self.demo or not any(now - self._lv.get(s, (0,))[0] > ttl for s in symbols):
+                return
+            also = [s for s, t in self._active.items() if now - t < 15 and s not in symbols]   # the other charts on the screen: same request
+            ask = list(dict.fromkeys(list(symbols) + also))[:80]
+            from yfinance.data import YfData
+            j = self._yfast(lambda: YfData().get_raw_json("https://query1.finance.yahoo.com/v7/finance/quote",
+                            params={"symbols": ",".join(ask), "formatted": "false"}, timeout=10), 12)
+            rows = {r.get("symbol"): r for r in ((j or {}).get("quoteResponse") or {}).get("result") or []}
+            if not rows:
+                raise ValueError("no quotes in the answer")
+            now = time.time()
+            for s in ask:
+                r = rows.get(s) or {}
+                last, old, pt = r.get("regularMarketPrice"), self._lastq.get(s), float(r.get("regularMarketTime") or 0)
+                if not last:
+                    self._lv[s] = (now, None)          # Yahoo does not know this symbol here
+                    continue
+                if old and pt and pt < old.get("time", 0):
+                    self._lv[s] = (now, old)           # an older answer: never go back in time
+                    continue
+                last, prev = float(last), float(r.get("regularMarketPreviousClose") or last)
+                q = {"symbol": s, "last": last, "prev_close": prev, "change": last - prev, "change_pct": last / prev - 1 if prev else 0.0,
+                     "high": float(r.get("regularMarketDayHigh") or 0), "low": float(r.get("regularMarketDayLow") or 0),
+                     "volume": int(r.get("regularMarketVolume") or 0), "demo": False, "time": pt,
+                     "bid": r.get("bid") or None, "ask": r.get("ask") or None, "bid_size": r.get("bidSize") or None, "ask_size": r.get("askSize") or None}
+                self._lv[s], self._lastq[s] = (now, q), q
+
     def _quote_any(self, symbol):
-        q = self._quote(symbol)
+        self._active[symbol] = time.time()
+        try:
+            self._live([symbol], 1.2)
+            q = self._lv[symbol][1]
+        except Exception as e:
+            q = None
+            if time.time() < MarketData._rl_until:     # blocked for a moment: the last real price, marked as old
+                self._fallback(f"quote {symbol}", e)
+                old = self._lastq.get(symbol) or {"symbol": symbol, "last": 0.0, "prev_close": 0.0, "change": 0.0, "change_pct": 0.0, "high": 0.0, "low": 0.0, "volume": 0, "demo": False}
+                q = {**old, "error": str(e), "stale": True}
+        if q is None:
+            q = self.cache.get(("q1", symbol), 5, lambda: self._quote(symbol))
         if q.get("error"):
             self._ydown_until, self._yreason = time.time() + 30, "Yahoo Finance is not responding"
         else:
@@ -163,7 +241,7 @@ class MarketData:
         if self.demo:
             return demo.quote(symbol)
         q = self.cache.get(("q", symbol), 0.4 if book else 2, lambda: self._quote_any(symbol))
-        return {**q, **self._book(symbol)} if book and not q.get("error") else q
+        return {**q, **self._book(symbol)} if book and not q.get("error") and "bid" not in q else q
 
     def _quote(self, symbol):
         try:
@@ -171,7 +249,7 @@ class MarketData:
                 t = yf.Ticker(symbol)
                 f = t.fast_info
                 out = {}
-                for k in ("last_price", "previous_close", "day_high", "day_low", "last_volume"):
+                for k in ("last_price", "regular_market_previous_close", "previous_close", "day_high", "day_low", "last_volume"):
                     try:
                         out[k] = f[k]
                     except Exception:
@@ -185,15 +263,15 @@ class MarketData:
                 except Exception:
                     pass
                 return out
-            fi = self._y(pull, 12)
+            fi = self._yfast(pull, 12)
             def g(key):
                 try:
                     v = fi[key]
-                    return None if v is None else float(v)
+                    return None if v is None or v != v else float(v)
                 except Exception:
                     return None
             old = self._lastq.get(symbol)
-            last, prev, pt = g("px"), g("previous_close"), g("pt") or 0
+            last, prev, pt = g("px"), g("regular_market_previous_close") or g("previous_close"), g("pt") or 0
             if not last and not old:
                 last = g("last_price")
             if last and old and pt and pt < old.get("time", 0):
@@ -268,6 +346,17 @@ class MarketData:
         for i in range(0, len(need), 60):
             chunk = need[i:i + 60]
             try:
+                self._live(chunk, 4)
+                for s in chunk:
+                    if self._lv.get(s, (0, None))[1]:
+                        wq[s] = (time.time(), self._lv[s][1])
+                continue
+            except Exception as e:
+                self._fallback("watchlist", e)
+                if now < MarketData._rl_until or now - getattr(self, "_slowt", 0) < 20:
+                    continue
+                self._slowt = now                      # the old, heavier way: at most every 20 s
+            try:
                 for s, q in self._batch_quotes(chunk).items():
                     wq[s] = (now, q)
                     self._lastq.setdefault(s, q)
@@ -334,7 +423,7 @@ class MarketData:
                 else:
                     chain = [period]
                 for per in chain:
-                    d0 = self._y(lambda per=per: yf.Ticker(symbol).history(period=per, interval=interval, prepost=True, auto_adjust=False, timeout=25), 30)
+                    d0 = self._yfast(lambda per=per: yf.Ticker(symbol).history(period=per, interval=interval, prepost=True, auto_adjust=False, timeout=12), 15)
                     if d0 is None or d0.empty or "Close" not in d0.columns:
                         continue
                     d0 = d0[["Open", "High", "Low", "Close", "Volume"]].dropna(subset=["Close"])
@@ -345,14 +434,14 @@ class MarketData:
                     raise ValueError("no data returned")
                 if df.index.tz is None:
                     df.index = df.index.tz_localize("America/New_York")
-                return self._clean(df, interval)
+                return self._clean(df, interval, symbol.endswith("=F"))
             except Exception as e:
                 self._fallback(f"bars {symbol} {interval}", e)
                 raise ValueError(f"No real data for {symbol} ({interval}) from Yahoo right now. The app does not invent prices: it will try again on the next refresh.")
         return self.cache.get(("b", symbol, interval, period), ttl, fetch)
 
     @staticmethod
-    def _clean(df: pd.DataFrame, interval: str) -> pd.DataFrame:
+    def _clean(df: pd.DataFrame, interval: str, futures: bool = False) -> pd.DataFrame:
         """Remove bad prints from Yahoo (zero/NaN prices, one-off spike wicks, one-bar price jumps that
         reverse at once) so a glitch never draws a giant candle. Real moves are kept."""
         try:
@@ -365,9 +454,13 @@ class MarketData:
             if len(df) < 5:
                 return df
             med = df["Close"].rolling(13, center=True, min_periods=3).median()
-            for col in ("Open", "High", "Low"):   # any price more than 3% from its neighbours is a bad print: use the close
-                df.loc[(df[col] / med - 1).abs() > 0.03, col] = df["Close"]
-            df = df[((df["Close"] / med) - 1).abs() <= 0.03]
+            nr0 = df["Close"].pct_change().abs().rolling(60, min_periods=15).median().bfill().fillna(0.0003)
+            lim = (nr0 * 15).clip(lower=0.03, upper=0.15)   # 3%, more for markets that really move that much
+            for col in ("Open", "High", "Low"):   # any price that far from its neighbours is a bad print: use the close
+                df.loc[(df[col] / med - 1).abs() > lim, col] = df["Close"]
+            # far from the neighbours AND not connected to the candle before or after it (a real move is connected)
+            loose = ((df["Open"] / df["Close"].shift(1) - 1).abs() > lim / 2) | ((df["Open"].shift(-1) / df["Close"] - 1).abs() > lim / 2)
+            df = df[~((((df["Close"] / med) - 1).abs() > lim) & loose)]
             if len(df) < 5:
                 return df
             c = df["Close"]
@@ -377,10 +470,12 @@ class MarketData:
             nr = c.pct_change().abs().rolling(60, min_periods=15).median().bfill().fillna(0.0003)
             thr = (nr * 12).clip(lower=0.0015, upper=0.004)
             jump = ((c / prev - 1).abs() > thr) & ((c / nxt - 1).abs() > thr) & ((prev / nxt - 1).abs() < thr / 2)
-            df = df[~jump.fillna(False)]
+            # A real fast candle opens where the last one closed and the next one opens where it closed: keep it.
+            gap_in, gap_out = (df["Open"] / prev - 1).abs() > thr, (df["Open"].shift(-1) / c - 1).abs() > thr
+            df = df[~(jump & gap_in & gap_out).fillna(False)]
             # 2) wicks: limit High/Low to the body plus a tolerance based on the normal bar range
             rng = ((df["High"] - df["Low"]) / df["Close"]).rolling(60, min_periods=10).median().bfill()
-            tol = (rng * 5).clip(lower=0.002, upper=0.02)
+            tol = (rng * 5).clip(lower=0.006 if futures else 0.002, upper=0.02)   # futures wicks are real trades: cut only absurd ones
             bh, bl = df[["Open", "Close"]].max(axis=1), df[["Open", "Close"]].min(axis=1)
             df["High"] = np.minimum(df["High"], bh * (1 + tol))
             df["Low"] = np.maximum(df["Low"], bl * (1 - tol))

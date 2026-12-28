@@ -54,12 +54,15 @@ def _prep(chains: list[dict], S: float, r: float, width: float, max_days: float)
     return pd.DataFrame(rows, columns=["expiry", "T", "kind", "K", "iv", "oi"])
 
 
-def _net_gex_at(spot: float, d: pd.DataFrame, r: float) -> float:
+def _groups(d: pd.DataFrame) -> list:
+    return [(kind, sign, T, g["K"].to_numpy(float), g["iv"].to_numpy(float), g["oi"].to_numpy(float))
+            for kind, sign in (("call", 1.0), ("put", -1.0)) for T, g in d[d["kind"] == kind].groupby("T")]
+
+
+def _net_gex_at(spot: float, groups: list, r: float) -> float:
     tot = 0.0
-    for kind, sign in (("call", 1.0), ("put", -1.0)):
-        for T, g in d[d["kind"] == kind].groupby("T"):
-            gam = greeks_vec(spot, g["K"].to_numpy(float), T, r, g["iv"].to_numpy(float), kind)["gamma"]
-            tot += sign * float(np.nansum(gam * g["oi"].to_numpy(float))) * 100 * spot * spot * 0.01
+    for kind, sign, T, K, iv, oi in groups:
+        tot += sign * float(np.nansum(greeks_vec(spot, K, T, r, iv, kind)["gamma"] * oi)) * 100 * spot * spot * 0.01
     return tot
 
 
@@ -94,7 +97,8 @@ def gamma_levels(chains: list[dict], S: float, r: float = 0.04, width: float = 0
 
     # gamma flip: re-price gamma at hypothetical spots and look for the sign change closest to spot
     grid = np.linspace(S * (1 - show * 1.25), S * (1 + show * 1.25), 61)
-    curve = [_net_gex_at(float(x), d, r) for x in grid]
+    groups = _groups(d)
+    curve = [_net_gex_at(float(x), groups, r) for x in grid]
     flip = None
     best = math.inf
     for i in range(len(grid) - 1):
