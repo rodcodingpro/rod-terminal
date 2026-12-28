@@ -1300,3 +1300,8 @@ body.trade-open #toasts{right:356px!important}
 #gm-body .gx-side{min-height:0;overflow:auto}#gm-body .gx-side>*{flex:none}
 #gm-body .gx-tiles{gap:6px;margin-bottom:0}#gm-body .gx-tiles .tile{padding:8px 10px}#gm-body .gx-tiles .tile b{font-size:16px}
 @media (max-height:680px){#gm-body .sg-verdict{display:none}#gm-body .sg-head{margin-bottom:6px}}
+/* MARKET: the line of tabs can be hidden (x on the line, TABS above the chart) */
+#btn-tabbar{display:none}body.mk-page #btn-tabbar{display:inline-flex}
+#tabs #tab-hide{display:none;padding:6px 8px;color:#a3a3a3;order:99}body.mk-page:not(.theater) #tabs #tab-hide{display:inline-flex}#tabs #tab-hide:hover{color:#fff}
+body.mk-bare.mk-bare.mk-bare.mk-bare.mk-bare.mk-bare:not(.maxi):not(.theater) #grid{grid-template-rows:minmax(0,1fr) 0!important;row-gap:0!important}
+body.mk-bare:not(.maxi):not(.theater) #p-bottom{display:none!important}

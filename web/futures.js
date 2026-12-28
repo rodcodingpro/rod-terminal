@@ -18,16 +18,21 @@ const WS = (() => {
   const has = t => { const c = custom(); return c ? c.tabs.includes(t) : base(t) === cur; };
   const first = () => { const c = custom(); if (c) return c.tabs[0] || null; return cur === 'futures' ? 'signals' : cur === 'quant' ? 'surfx' : cur === 'flow' ? 'fp' : cur === 'world' ? null : 'lab'; };
   // MARKET page: under the chart there is one thin line of tabs. Click a tab: its panel opens. Click the chart or the same tab: it closes. PIN keeps it open.
-  const solo = /[?&]solo=/.test(location.search), pinned = () => !!LS.get('rod.tabpin', false);
+  const solo = /[?&]solo=/.test(location.search), pinned = () => !!LS.get('rod.tabpin', false), noBar = () => !!LS.get('rod.tabbar.off', false);   // noBar: the line of tabs itself is hidden
   let tabsOpen = false, want = 0;
   const tabsHidden = () => document.body.classList.contains('mk-fold');
   function paintTabs() {
     const mk = cur === 'futures' && !solo, p = $('#tab-pin'); if (!mk) tabsOpen = false; else if (Date.now() - want < 1000) { tabsOpen = true; want = 0; }
-    document.body.classList.toggle('mk-page', mk); document.body.classList.toggle('mk-fold', mk && !tabsOpen && !pinned()); if (mk) document.body.classList.remove('bcol');
+    document.body.classList.toggle('mk-page', mk); document.body.classList.toggle('mk-fold', mk && !tabsOpen && !pinned()); document.body.classList.toggle('mk-bare', mk && !tabsOpen && !pinned() && noBar()); if (mk) document.body.classList.remove('bcol');
+    { const b = $('#btn-tabbar'), on = !noBar(); if (b) { b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); b.title = on ? 'Hide the line of tabs under the chart' : 'Show the line of tabs under the chart'; } }
     if (p) { const on = pinned(); p.classList.toggle('on', on); p.setAttribute('aria-pressed', on); p.querySelector('span').textContent = on ? 'PINNED' : 'PIN'; p.title = on ? 'The panel stays open. Click to let it close by itself again' : 'Keep this panel open'; }
   }
   function setOpen(on) {
     if (tabsOpen === on && tabsHidden() === !on) return; tabsOpen = on; paintTabs();
+    [30, 200].forEach(t => setTimeout(() => { if (typeof PC !== 'undefined') PC.redraw(); window.dispatchEvent(new Event('resize')); }, t));
+  }
+  function setBar(on) {   // the x on the line and the TABS button above the chart: hide or show the whole line
+    LS.set('rod.tabbar.off', !on); if (!on) { LS.set('rod.tabpin', false); document.body.classList.remove('theater'); } tabsOpen = false; paintTabs();
     [30, 200].forEach(t => setTimeout(() => { if (typeof PC !== 'undefined') PC.redraw(); window.dispatchEvent(new Event('resize')); }, t));
   }
   const showTabs = () => { if (cur === 'futures') setOpen(true); else want = Date.now(); };   // used when you open a tab on purpose from somewhere else
@@ -90,7 +95,7 @@ const WS = (() => {
     m.addEventListener('keydown', e => { if (e.key === 'Escape') close(); if (e.key === 'Enter' && e.target.id === 'cws-name') $('.cws-ok', m).click(); });
   }
   function wire() {
-    const bar = $('#wsw'); if (!bar || bar._w) return; bar._w = 1; const p = $('#tab-pin'); if (p) p.onclick = () => { LS.set('rod.tabpin', !pinned()); tabsOpen = true; paintTabs(); }; watchChart();
+    const bar = $('#wsw'); if (!bar || bar._w) return; bar._w = 1; const p = $('#tab-pin'); if (p) p.onclick = () => { LS.set('rod.tabpin', !pinned()); tabsOpen = true; paintTabs(); }; { const x = $('#tab-hide'), b = $('#btn-tabbar'); if (x) x.onclick = () => { setBar(false); if (window.UI && !LS.get('rod.tabbar.tip', false)) { LS.set('rod.tabbar.tip', true); UI.toast('Tabs hidden. Click TABS above the chart to bring them back', 'ok'); } }; if (b) b.onclick = () => setBar(noBar()); } watchChart();
     bar.addEventListener('click', e => { if (e.target.closest('#ws-add')) { editor(null); return; } if (e.target.closest('.cws-e')) { editor(custom()); return; } const b = e.target.closest('button[data-ws]'); if (b) set(b.dataset.ws); });
     bar.addEventListener('contextmenu', e => { const b = e.target.closest('.cws'); if (b) { e.preventDefault(); const c = cws.find(x => x.id === b.dataset.ws); if (c) editor(c); } });
   }
