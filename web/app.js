@@ -504,7 +504,7 @@ $('#wl-new').onclick = () => {
 };
 { const setMini = on => { document.body.classList.toggle('wl-mini', on); $('#wl-arrow').textContent = on ? '▸' : '▾'; LS.set('rod.wlmini', on); };
   $('#wl-h').onclick = e => { if (e.target.closest('button')) return; setMini(!document.body.classList.contains('wl-mini')); }; setMini(!!LS.get('rod.wlmini', false)); }
-$$('#tabs button[data-tab]').forEach(b => b.onclick = () => { if (document.body.classList.contains('bcol')) toggleBottom(false); openTab(b.dataset.tab); });
+$$('#tabs button[data-tab]').forEach(b => b.onclick = () => { if (WS.tabClick(b.dataset.tab)) return; if (document.body.classList.contains('bcol')) toggleBottom(false); openTab(b.dataset.tab); });
 function toggleBottom(force) {
   const on = force === undefined ? !document.body.classList.contains('bcol') : force;
   document.body.classList.toggle('bcol', on); $('#bcol').innerHTML = IC(on ? 'up' : 'down'); LS.set('rod.bcol', on);
@@ -513,7 +513,7 @@ function toggleBottom(force) {
 $('#bcol').onclick = () => toggleBottom();
 $('#btn-trade').onclick = e => PAPER.acctMenu(e.currentTarget);
 $$('[data-open-trade]').forEach(b => b.onclick = () => PAPER.openPanel(b.dataset.openTrade || undefined));
-window.addEventListener('keydown', e => { if (/INPUT|SELECT|TEXTAREA/.test(document.activeElement?.tagName)) return; if (e.altKey && (e.key === 'b' || e.key === 'B')) { e.preventDefault(); if (WS.tabsHidden()) WS.showTabs(); else toggleBottom(); } if (e.shiftKey && (e.key === 'T')) { e.preventDefault(); PAPER.togglePanel(); } });
+window.addEventListener('keydown', e => { if (/INPUT|SELECT|TEXTAREA/.test(document.activeElement?.tagName)) return; if (e.altKey && (e.key === 'b' || e.key === 'B')) { e.preventDefault(); if (WS.cur === 'futures') { if (WS.tabsHidden()) { WS.showTabs(); openTab(S.tab); } else WS.foldTabs(); } else toggleBottom(); } if (e.shiftKey && (e.key === 'T')) { e.preventDefault(); PAPER.togglePanel(); } });
 window.addEventListener('resize', () => { clearTimeout(window._rz); window._rz = setTimeout(() => { chart(); if (S.tab !== 'news') openTab(S.tab); }, 200); });
 
 function chartFull() {

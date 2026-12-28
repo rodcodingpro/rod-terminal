@@ -334,7 +334,7 @@ const PC = (() => {
     ctx.strokeStyle = C.axisLine || '#1b232e'; ctx.beginPath(); ctx.moveTo(pw + .5, 0); ctx.lineTo(pw + .5, h); ctx.moveTo(0, h - B + .5); ctx.lineTo(w, h - B + .5); ctx.stroke();
     ctx.fillStyle = C.axis; ctx.textAlign = 'left'; ctx.font = `${O.scaleSize || 11}px ` + FONT.split(' ').slice(1).join(' ');
     for (const t of yt) { const y = Y(t); if (y > 8 && y < mainH - 6) ctx.fillText(fmt(t, dec), pw + 6, y); }
-    if (v.ymode === 'manual') { ctx.fillStyle = C.amber; ctx.fillText('manual · 2×click', pw + 4, mainH - 8); }
+    if (v.ymode === 'manual') { ctx.fillStyle = C.amber; ctx.fillText('manual', pw + 6, mainH - 22); ctx.fillText('2×click', pw + 6, mainH - 9); }
     ctx.textAlign = 'center'; ctx.fillStyle = C.axis;
     const wide = st.meta.intraday && every * (st.dt || 60) >= 6 * 3600;   // labels are far apart in time: add the date, otherwise 11:00, 08:00, 05:00... looks like it runs backwards
     for (let i = first; i <= iAt(pw); i += every) ctx.fillText(st.meta.xlabel(tOf(i), wide), X(i), h - B / 2);

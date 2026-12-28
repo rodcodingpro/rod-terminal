@@ -17,17 +17,31 @@ const WS = (() => {
   const of = t => { const c = custom(); return c && c.tabs.includes(t) ? cur : base(t); };
   const has = t => { const c = custom(); return c ? c.tabs.includes(t) : base(t) === cur; };
   const first = () => { const c = custom(); if (c) return c.tabs[0] || null; return cur === 'futures' ? 'signals' : cur === 'quant' ? 'surfx' : cur === 'flow' ? 'fp' : cur === 'world' ? null : 'lab'; };
-  // MARKET page: the tabs bar under the chart can be hidden (HIDE TABS button); saved for next time
-  const tabsHidden = () => document.body.classList.contains('mk-notabs');
+  // MARKET page: under the chart there is one thin line of tabs. Click a tab: its panel opens. Click the chart or the same tab: it closes. PIN keeps it open.
+  const solo = /[?&]solo=/.test(location.search), pinned = () => !!LS.get('rod.tabpin', false);
+  let tabsOpen = false, want = 0;
+  const tabsHidden = () => document.body.classList.contains('mk-fold');
   function paintTabs() {
-    const off = cur === 'futures' && !!LS.get('rod.notabs', false), b = $('#btn-tabs'); document.body.classList.toggle('mk-notabs', off);
-    if (b) { b.style.display = cur === 'futures' ? '' : 'none'; b.textContent = off ? 'SHOW TABS' : 'HIDE TABS'; b.title = off ? 'Show the bar under the chart again' : 'Hide the bar under the chart (Insights, Market board, Gamma exposure, Realtime)'; }
+    const mk = cur === 'futures' && !solo, p = $('#tab-pin'); if (!mk) tabsOpen = false; else if (Date.now() - want < 1000) { tabsOpen = true; want = 0; }
+    document.body.classList.toggle('mk-page', mk); document.body.classList.toggle('mk-fold', mk && !tabsOpen && !pinned()); if (mk) document.body.classList.remove('bcol');
+    if (p) { const on = pinned(); p.classList.toggle('on', on); p.setAttribute('aria-pressed', on); p.querySelector('span').textContent = on ? 'PINNED' : 'PIN'; p.title = on ? 'The panel stays open. Click to let it close by itself again' : 'Keep this panel open'; }
   }
-  function hideTabs(on) {
-    LS.set('rod.notabs', on); paintTabs();
-    [60, 250].forEach(t => setTimeout(() => { if (typeof PC !== 'undefined') PC.redraw(); window.dispatchEvent(new Event('resize')); }, t));
+  function setOpen(on) {
+    if (tabsOpen === on && tabsHidden() === !on) return; tabsOpen = on; paintTabs();
+    [30, 200].forEach(t => setTimeout(() => { if (typeof PC !== 'undefined') PC.redraw(); window.dispatchEvent(new Event('resize')); }, t));
   }
-  const showTabs = () => { if (tabsHidden()) hideTabs(false); };   // used when you open a tab on purpose from somewhere else
+  const showTabs = () => { if (cur === 'futures') setOpen(true); else want = Date.now(); };   // used when you open a tab on purpose from somewhere else
+  const foldTabs = () => { if (cur === 'futures' && !pinned() && !document.body.classList.contains('theater')) setOpen(false); };
+  function tabClick(t) {   // a click on a tab. true = it only closed the panel
+    if (cur !== 'futures' || solo) return false; if (!tabsHidden() && S.tab === t && !pinned()) { foldTabs(); return true; }
+    setOpen(true); return false;
+  }
+  function watchChart() {   // a plain click on the chart closes the panel (not a drag, a drawing, or a click on an order line)
+    let d = null;
+    document.addEventListener('mousedown', e => { d = e.button === 0 && e.target.id === 'c-main' && typeof PC !== 'undefined' && PC._st.tool === 'cursor' && PC._st.extHot == null ? [e.clientX, e.clientY] : null; }, true);
+    document.addEventListener('mouseup', e => { if (!d || Math.hypot(e.clientX - d[0], e.clientY - d[1]) > 4) { d = null; return; } d = null; if (solo && window.parent !== window) window.parent.postMessage('rod-fold', location.origin); else foldTabs(); }, true);
+    window.addEventListener('message', e => { if (e.origin === location.origin && e.data === 'rod-fold') foldTabs(); });   // LAYOUT: each small chart is its own page
+  }
   const applyLayout = t => { const c = custom(); document.body.dataset.ws = c ? base(t || first() || 'signals') : cur; document.body.classList.toggle('lab-nochart', !!(c && c.noChart)); paintTabs(); if (typeof layoutSoon === 'function') layoutSoon(); };
   // the PAPER tab only exists while a paper trade is open; it shows the live P&L
   function refresh() {
@@ -76,11 +90,11 @@ const WS = (() => {
     m.addEventListener('keydown', e => { if (e.key === 'Escape') close(); if (e.key === 'Enter' && e.target.id === 'cws-name') $('.cws-ok', m).click(); });
   }
   function wire() {
-    const bar = $('#wsw'); if (!bar || bar._w) return; bar._w = 1; const tb = $('#btn-tabs'); if (tb) tb.onclick = () => hideTabs(!tabsHidden());
+    const bar = $('#wsw'); if (!bar || bar._w) return; bar._w = 1; const p = $('#tab-pin'); if (p) p.onclick = () => { LS.set('rod.tabpin', !pinned()); tabsOpen = true; paintTabs(); }; watchChart();
     bar.addEventListener('click', e => { if (e.target.closest('#ws-add')) { editor(null); return; } if (e.target.closest('.cws-e')) { editor(custom()); return; } const b = e.target.closest('button[data-ws]'); if (b) set(b.dataset.ws); });
     bar.addEventListener('contextmenu', e => { const b = e.target.closest('.cws'); if (b) { e.preventDefault(); const c = cws.find(x => x.id === b.dataset.ws); if (c) editor(c); } });
   }
-  return { tabsHidden, showTabs, set, of, has, first, refresh, applyLayout, wire, renderC, edit: c => editor(c || null), customs: () => cws, get cur() { return cur; } };
+  return { tabsHidden, showTabs, foldTabs, tabClick, set, of, has, first, refresh, applyLayout, wire, renderC, edit: c => editor(c || null), customs: () => cws, get cur() { return cur; } };
 })();
 
 
