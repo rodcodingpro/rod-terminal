@@ -17,7 +17,18 @@ const WS = (() => {
   const of = t => { const c = custom(); return c && c.tabs.includes(t) ? cur : base(t); };
   const has = t => { const c = custom(); return c ? c.tabs.includes(t) : base(t) === cur; };
   const first = () => { const c = custom(); if (c) return c.tabs[0] || null; return cur === 'futures' ? 'signals' : cur === 'quant' ? 'surfx' : cur === 'flow' ? 'fp' : cur === 'world' ? null : 'lab'; };
-  const applyLayout = t => { const c = custom(); document.body.dataset.ws = c ? base(t || first() || 'signals') : cur; document.body.classList.toggle('lab-nochart', !!(c && c.noChart)); if (typeof layoutSoon === 'function') layoutSoon(); };
+  // MARKET page: the tabs bar under the chart can be hidden (HIDE TABS button); saved for next time
+  const tabsHidden = () => document.body.classList.contains('mk-notabs');
+  function paintTabs() {
+    const off = cur === 'futures' && !!LS.get('rod.notabs', false), b = $('#btn-tabs'); document.body.classList.toggle('mk-notabs', off);
+    if (b) { b.style.display = cur === 'futures' ? '' : 'none'; b.textContent = off ? 'SHOW TABS' : 'HIDE TABS'; b.title = off ? 'Show the bar under the chart again' : 'Hide the bar under the chart (Insights, Market board, Gamma exposure, Realtime)'; }
+  }
+  function hideTabs(on) {
+    LS.set('rod.notabs', on); paintTabs();
+    [60, 250].forEach(t => setTimeout(() => { if (typeof PC !== 'undefined') PC.redraw(); window.dispatchEvent(new Event('resize')); }, t));
+  }
+  const showTabs = () => { if (tabsHidden()) hideTabs(false); };   // used when you open a tab on purpose from somewhere else
+  const applyLayout = t => { const c = custom(); document.body.dataset.ws = c ? base(t || first() || 'signals') : cur; document.body.classList.toggle('lab-nochart', !!(c && c.noChart)); paintTabs(); if (typeof layoutSoon === 'function') layoutSoon(); };
   // the PAPER tab only exists while a paper trade is open; it shows the live P&L
   function refresh() {
     const inTrade = !!(window.PAPER && Object.keys(PAPER.account.pos).length), c = custom();
@@ -65,11 +76,11 @@ const WS = (() => {
     m.addEventListener('keydown', e => { if (e.key === 'Escape') close(); if (e.key === 'Enter' && e.target.id === 'cws-name') $('.cws-ok', m).click(); });
   }
   function wire() {
-    const bar = $('#wsw'); if (!bar || bar._w) return; bar._w = 1;
+    const bar = $('#wsw'); if (!bar || bar._w) return; bar._w = 1; const tb = $('#btn-tabs'); if (tb) tb.onclick = () => hideTabs(!tabsHidden());
     bar.addEventListener('click', e => { if (e.target.closest('#ws-add')) { editor(null); return; } if (e.target.closest('.cws-e')) { editor(custom()); return; } const b = e.target.closest('button[data-ws]'); if (b) set(b.dataset.ws); });
     bar.addEventListener('contextmenu', e => { const b = e.target.closest('.cws'); if (b) { e.preventDefault(); const c = cws.find(x => x.id === b.dataset.ws); if (c) editor(c); } });
   }
-  return { set, of, has, first, refresh, applyLayout, wire, renderC, edit: c => editor(c || null), customs: () => cws, get cur() { return cur; } };
+  return { tabsHidden, showTabs, set, of, has, first, refresh, applyLayout, wire, renderC, edit: c => editor(c || null), customs: () => cws, get cur() { return cur; } };
 })();
 
 
@@ -520,7 +531,7 @@ const FX = (() => {
       <span class="sb" data-go="board"><small>MA 20/100</small><b class="${ma.state === 'ABOVE' ? 'up' : ma.state === 'BELOW' ? 'down' : ''}">${ma.state}</b><em>${(ma.dist20 * 100).toFixed(1)}% / ${(ma.dist100 * 100).toFixed(1)}%</em></span>${g}
       ${rgd && rgd.ok ? `<span class="sb" data-go="signals" title="Expected high-low range ${rgWhen(rgd)}: day + week + month + ${rgd.vol_name}"><small>RANGE ${rgWhen(rgd).toUpperCase()}</small><b>~${fmt(rgd.pred, 0)} pts</b><em>${rgd.used != null ? (rgd.used * 100).toFixed(0) + '% used' : (rgd.pred_pct * 100).toFixed(1) + '%'}</em></span>` : ''}
       <span class="sb grow"><em>${rd && rd.ok ? rd.headline : ''}</em></span><button class="mini" id="sb-open">details</button>`;
-    $('#sb-open').onclick = () => openTab('signals'); $$('#sigbar [data-go]').forEach(x => x.onclick = () => openTab(x.dataset.go));
+    $('#sb-open').onclick = () => { WS.showTabs(); openTab('signals'); }; $$('#sigbar [data-go]').forEach(x => x.onclick = () => { WS.showTabs(); openTab(x.dataset.go); });
   }
 
   function onSymbol() {

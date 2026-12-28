@@ -86,7 +86,7 @@ const PC = (() => {
     { kind: 'vol', p: {}, color: '#64748b', on: true, tf: 'all' },
   ]);
 
-  function compute(ind, d, ppy) {
+  function computeRaw(ind, d, ppy) {
     const p = ind.p, c = d.c, col = ind.color || KINDS[ind.kind].color, out = { lines: [], fills: [], hist: [], hlines: [], range: null, label: '' };
     const L = (data, color = col, extra = {}) => out.lines.push({ data, color, ...extra });
     switch (ind.kind) {
@@ -97,9 +97,9 @@ const PC = (() => {
       case 'vwap': {
         if (!d.vwap) { out.label = 'VWAP (intraday only)'; break; }
         const ds = { solid: [], dashed: [4, 3], dotted: [2, 3] }[ind.line];   // band line style picked in the Indicators panel
-        if (p.bands >= 2) { L(d.up2, '#06b6d4', { dash: ds || [2, 3], sess: true }); L(d.dn2, '#06b6d4', { dash: ds || [2, 3], sess: true }); }
-        if (p.bands >= 1) { L(d.up1, '#a855f7', { dash: ds || [4, 3], sess: true }); L(d.dn1, '#a855f7', { dash: ds || [4, 3], sess: true }); }
-        L(d.vwap, col, { width: 1.6, sess: true }); out.label = 'VWAP'; break;
+        if (p.bands >= 2) { L(d.up2, '#06b6d4', { k: 'b2', dash: ds || [2, 3], sess: true }); L(d.dn2, '#06b6d4', { k: 'b2', dash: ds || [2, 3], sess: true }); }
+        if (p.bands >= 1) { L(d.up1, '#a855f7', { k: 'b1', dash: ds || [4, 3], sess: true }); L(d.dn1, '#a855f7', { k: 'b1', dash: ds || [4, 3], sess: true }); }
+        L(d.vwap, col, { k: 'main', width: 1.6, sess: true }); out.label = 'VWAP'; break;
       }
       case 'kc': { const m = ema(c, p.len), a = rma(trueRange(d), p.len), u = m.map((v, i) => v == null || a[i] == null ? null : v + p.mult * a[i]), l = m.map((v, i) => v == null || a[i] == null ? null : v - p.mult * a[i]);
         out.fills.push({ up: u, dn: l, color: col + '12' }); L(u); L(l); L(m, col, { dash: [4, 3] }); out.label = `KC ${p.len} ${p.mult}`; break; }
@@ -143,7 +143,7 @@ const PC = (() => {
       case 'tema': { const e1 = ema(c, p.len), e2 = ema(e1, p.len), e3 = ema(e2, p.len); L(e1.map((v, i) => v == null || e2[i] == null || e3[i] == null ? null : 3 * v - 3 * e2[i] + e3[i])); out.label = `TEMA ${p.len}`; break; }
       case 'vwma': { const pv = rsum(c.map((v, i) => v * d.v[i]), p.len), vv = rsum(d.v, p.len); L(pv.map((v, i) => v == null || !vv[i] ? null : v / vv[i])); out.label = `VWMA ${p.len}`; break; }
       case 'ribbon': { const ls = [8, 13, 21, 34, 55, 89]; ls.forEach((n, k) => L(ema(c, n), `hsl(${150 - k * 24},70%,${58 - k * 3}%)`, { width: 1.1 })); out.label = 'EMA ribbon 8-89'; break; }
-      case 'ichi': { const hh = (n) => rmax(d.h, n), ll = (n) => rmin(d.l, n), mid = n => hh(n).map((v, i) => v == null ? null : (v + ll(n)[i]) / 2);
+      case 'ichi': { const hh = (n) => rmax(d.h, n), ll = (n) => rmin(d.l, n), mid = n => { const lo = ll(n); return hh(n).map((v, i) => v == null ? null : (v + lo[i]) / 2); };
         const tk = mid(p.tenkan), kj = mid(p.kijun), sa = shiftFwd(lin(tk, kj, .5, .5), p.kijun), sb = shiftFwd(mid(p.span), p.kijun);
         out.fills.push({ up: sa, dn: sb, color: 'rgba(34,197,94,.10)' }); L(sa, '#22c55e', { dash: [3, 3] }); L(sb, '#ef4444', { dash: [3, 3] }); L(tk, '#38bdf8'); L(kj, '#f43f5e'); out.label = `Ichimoku ${p.tenkan}/${p.kijun}/${p.span}`; break; }
       case 'env': { const m = sma(c, p.len), f = p.pct / 100; out.fills.push({ up: m.map(v => v == null ? null : v * (1 + f)), dn: m.map(v => v == null ? null : v * (1 - f)), color: col + '10' }); L(m.map(v => v == null ? null : v * (1 + f))); L(m.map(v => v == null ? null : v * (1 - f))); L(m, col, { dash: [4, 3] }); out.label = `Envelope ${p.len} ${p.pct}%`; break; }
@@ -171,6 +171,36 @@ const PC = (() => {
       case 'er': { const sd = c.map((v, i) => i ? Math.abs(v - c[i - 1]) : 0), s2 = rsum(sd, p.len); L(c.map((v, i) => i < p.len || !s2[i] ? null : Math.abs(v - c[i - p.len]) / s2[i])); out.range = [0, 1]; out.hlines = [.3, .6]; out.label = `ER ${p.len}`; break; }
       case 'rv': { const lr = c.map((v, i) => i ? Math.log(v / c[i - 1]) : null); L(rstd(lr, p.len).map(v => v == null ? null : v * Math.sqrt(ppy) * 100)); out.label = `RVol ${p.len}`; break; }
     }
+    return out;
+  }
+
+  // ============================================================ your own style for each indicator (ind.s), edited in its settings window
+  // names of the lines, in the order computeRaw draws them. 'main' uses the indicator's own colour.
+  const CH = [['main', 'Upper and lower lines'], ['main'], ['mid', 'Middle line']];
+  const LNAMES = {
+    bb: CH, kc: CH, dc: CH, env: CH, lr: CH, st: [['up', 'Uptrend line'], ['dn', 'Downtrend line']],
+    macd: [['a', 'MACD line'], ['b', 'Signal line']], stoch: [['a', '%K line'], ['b', '%D line']], srsi: [['a', '%K line'], ['b', '%D line']],
+    adx: [['a', 'ADX line'], ['b', '+DI line'], ['c', '-DI line']], aroon: [['a', 'Aroon up'], ['b', 'Aroon down']],
+    ribbon: [8, 13, 21, 34, 55, 89].map(n => ['e' + n, 'EMA ' + n]), ichi: [['sa', 'Cloud line A'], ['sb', 'Cloud line B'], ['tk', 'Tenkan line'], ['kj', 'Kijun line']],
+  };
+  const VNAMES = { main: 'VWAP line', b1: 'Band 1 (upper and lower)', b2: 'Band 2 (upper and lower)' };
+  const UPDN = [['#22c55e', 'Above 0, rising'], ['#15803d', 'Above 0, falling'], ['#ef4444', 'Below 0, falling'], ['#b91c1c', 'Below 0, rising']];
+  const HNAMES = { macd: UPDN, ao: UPDN, z: [['#ef4444', 'Above +2'], ['#22c55e', 'Below -2'], ['rgba(245,158,11,.55)', 'In between']], cmf: [['#22c55e', 'Above 0'], ['#ef4444', 'Below 0']],
+    dist: [['rgba(34,197,94,.7)', 'Above 0'], ['rgba(239,68,68,.7)', 'Below 0']], vol: [['#22c55e', 'Up bars'], ['#ef4444', 'Down bars']] };
+  const DASHES = { solid: [], dashed: [4, 3], dotted: [2, 3] };
+  const cctx = document.createElement('canvas').getContext('2d');
+  const rgbaOf = c => { cctx.fillStyle = '#000'; cctx.fillStyle = c; const v = cctx.fillStyle; if (v[0] === '#') return { hex: v, a: 1 }; const m = v.match(/[\d.]+/g).map(Number); return { hex: '#' + m.slice(0, 3).map(x => Math.round(x).toString(16).padStart(2, '0')).join(''), a: m[3] ?? 1 }; };
+  const withA = (hex, a) => `rgba(${parseInt(hex.slice(1, 3), 16)},${parseInt(hex.slice(3, 5), 16)},${parseInt(hex.slice(5, 7), 16)},${a})`;
+  const lineKey = (ind, l, i) => l.k || (LNAMES[ind.kind] && LNAMES[ind.kind][i] ? LNAMES[ind.kind][i][0] : 'main');
+  function compute(ind, d, ppy) {
+    const out = computeRaw(ind, d, ppy), s = ind.s || {}, last = out.lines.length - 1;
+    out.lines.forEach((l, i) => { const o = s[lineKey(ind, l, i)]; if (i === last) out.leg = o && o.off ? [] : [l]; if (!o) return; l.off = !!o.off; if (o.c) l.color = o.c; if (o.w) l.width = o.w; if (o.d) l.dash = DASHES[o.d].map(x => x * Math.max(1, (l.width || 1.25) / 1.6)); });
+    out.lines = out.lines.filter(l => !l.off);
+    if (s.fill) { if (s.fill.off) out.fills = []; out.fills.forEach(f => { const q = rgbaOf(f.color); f.color = withA(s.fill.c || q.hex, s.fill.o ?? q.a); }); }
+    const H = HNAMES[ind.kind];
+    if (H && out.hist.length) { const map = {}; H.forEach(([c], i) => { if (s['h' + i] && s['h' + i].c) map[c] = withA(s['h' + i].c, rgbaOf(c).a); }); out.hist.forEach(h => { h.colors = h.colors.map(c => map[c] || c); }); if (s.hist && s.hist.off) out.hist = []; }
+    if (ind.kind === 'vol') out.vc = [0, 1].map(i => withA((s['h' + i] && s['h' + i].c) || H[i][0], (s.op && s.op.o) ?? .28));
+    if (s.hl) { if (s.hl.v) out.hlines = out.hlines.map((v, i) => s.hl.v[i] ?? v); if (s.hl.off) out.hlines = []; out.hlColor = s.hl.c; }
     return out;
   }
 
@@ -262,8 +292,8 @@ const PC = (() => {
     // volume
     if (volOn) {
       let vmax = 1; for (let i = i0; i <= i1; i++) vmax = Math.max(vmax, d.v[i] || 0);
-      const bwv = Math.max(1, v.bw * .7);
-      for (let i = i0; i <= i1; i++) { const vh = (d.v[i] || 0) / vmax * volH; ctx.fillStyle = d.c[i] >= d.o[i] ? 'rgba(34,197,94,.28)' : 'rgba(239,68,68,.28)'; ctx.fillRect(X(i) - bwv / 2, mainH - 4 - vh, bwv, vh); }
+      const bwv = Math.max(1, v.bw * .7), vc = (st.comp.find(x => x.out.vc && !x.ind.hidden) || { out: { vc: ['rgba(34,197,94,.28)', 'rgba(239,68,68,.28)'] } }).out.vc;
+      for (let i = i0; i <= i1; i++) { const vh = (d.v[i] || 0) / vmax * volH; ctx.fillStyle = vc[d.c[i] >= d.o[i] ? 0 : 1]; ctx.fillRect(X(i) - bwv / 2, mainH - 4 - vh, bwv, vh); }
     }
     // price series (candles / hollow / Heikin Ashi / OHLC bars / line / area)
     const bw = Math.max(1, v.bw * .72), ct = (window.SETTINGS && SETTINGS.get().chartType) || 'candles';
@@ -309,6 +339,7 @@ const PC = (() => {
     const wide = st.meta.intraday && every * (st.dt || 60) >= 6 * 3600;   // labels are far apart in time: add the date, otherwise 11:00, 08:00, 05:00... looks like it runs backwards
     for (let i = first; i <= iAt(pw); i += every) ctx.fillText(st.meta.xlabel(tOf(i), wide), X(i), h - B / 2);
     ctx.font = FONT;
+    for (const [y, x, col] of st.g.extTags || []) tag(ctx, pw, y, x, col, '#000', mainH);   // stop, target and order prices
     // horizontal-line price tags + position tags on axis
     if (!st.hidden) for (const dr of st.drawings) if (dr.type === 'hline') tag(ctx, pw, Y(dr.pts[0].p), fmt(dr.pts[0].p, dec), dr.color || C.amber, '#000', mainH);
     if (O.lastLabel !== false) {
@@ -328,7 +359,7 @@ const PC = (() => {
     legend(ctx, pw);
     // crosshair
     const m = st.mouse;
-    if (m && m.x < pw && m.y < h - B && !(st.drag && st.drag.type === 'pan')) {
+    if (m && m.x < pw && m.y < h - B && !(st.drag && st.drag.type === 'pan') && st.extHot == null) {
       const ic = Math.max(i0, Math.min(Math.round(iAt(m.x)), n - 1 + 9999)), x = X(Math.round(iAt(m.x)));
       ctx.strokeStyle = O.crossColor || '#4b5768'; ctx.lineWidth = O.crossWidth || 1; ctx.setLineDash(O.crossStyle === 'solid' ? [] : O.crossStyle === 'dotted' ? [1, 3] : [4, 4]);
       ctx.beginPath(); ctx.moveTo(x + .5, 0); ctx.lineTo(x + .5, h - B); ctx.moveTo(0, m.y + .5); ctx.lineTo(pw, m.y + .5); ctx.stroke(); ctx.setLineDash([]); ctx.lineWidth = 1;
@@ -371,7 +402,7 @@ const PC = (() => {
     if (!isFinite(lo)) { lo = 0; hi = 1; } const pad = (hi - lo) * .1 || 1; lo -= pad; hi += pad;
     const Y = v => top + 4 + (hi - v) / (hi - lo) * (ph - 8); x.P = y => hi - (y - top - 4) / (ph - 8) * (hi - lo);
     ctx.save(); ctx.beginPath(); ctx.rect(0, top, pw, ph); ctx.clip();
-    ctx.setLineDash([3, 3]); ctx.strokeStyle = '#2a3442';
+    ctx.setLineDash([3, 3]); ctx.strokeStyle = o.hlColor || '#2a3442';
     for (const hl of o.hlines) { ctx.beginPath(); ctx.moveTo(0, Y(hl)); ctx.lineTo(pw, Y(hl)); ctx.stroke(); }
     ctx.setLineDash([]);
     if (o.range && o.hlines.length === 2) { ctx.fillStyle = 'rgba(168,85,247,.05)'; ctx.fillRect(0, Y(o.hlines[1]), pw, Y(o.hlines[0]) - Y(o.hlines[1])); }
@@ -421,7 +452,7 @@ const PC = (() => {
     if (O.lgInd !== false && ov.length) {
       if (!st.legendMin) for (const c of ov) {
         y += 17; x = 8; seg(c.out.label, c.ind.hidden ? '#64748b' : (c.ind.color || '#9aa4b2'));
-        if (O.lgIndValues !== false && !c.ind.hidden) for (const l of c.out.lines.slice(-1)) { const v = l.data[i]; if (v != null) seg(fmt(v, dec), '#cbd5e1'); }
+        if (O.lgIndValues !== false && !c.ind.hidden) for (const l of c.out.leg || []) { const v = l.data[i]; if (v != null) seg(fmt(v, dec), '#cbd5e1'); }
         iconRow(ctx, x, y, c.ind, [c.ind.hidden ? 'eyeoff' : 'eye', 'gear', 'x'], y - 8, 16);
       }
       y += 17; x = 8;   // collapse / expand the indicator list
@@ -692,7 +723,7 @@ const PC = (() => {
     if (b.act === 'legend') { st.legendMin = !st.legendMin; LS.set('qt.legendMin', st.legendMin); req(); return; }
     if (b.act === 'eye' || b.act === 'eyeoff') ind.hidden = !ind.hidden;
     else if (b.act === 'down' || b.act === 'up') ind.min = !ind.min;
-    else if (b.act === 'gear') { st.indEl.classList.add('on'); buildIndPanel(st.indEl); return; }
+    else if (b.act === 'gear') { openIndSet(ind); return; }
     else if (b.act === 'x') { st.inds.splice(st.inds.indexOf(ind), 1); recompute(); }
     saveInds(); if (st.indEl.classList.contains('on')) buildIndPanel(st.indEl); req();
   }
@@ -812,20 +843,30 @@ const PC = (() => {
   st.ext = {};
   function extLines() { try { return (st.ext.lines && st.ext.lines(st.meta.sym)) || []; } catch (e) { return []; } }
   function drawExternal(ctx, pw, Y, mainH) {
-    st.g.extBoxes = []; const dec = st.meta.dec ?? 2;
-    for (const l of extLines()) {
-      const price = st.drag && st.drag.type === 'ext' && st.drag.id === l.id ? st.drag.price : l.price, y = Y(price);
-      if (y < 0 || y > mainH) continue;
-      ctx.strokeStyle = l.color; ctx.lineWidth = l.kind === 'position' ? 1.6 : 1.2; ctx.setLineDash(l.kind === 'position' ? [] : [6, 4]);
-      ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(pw, y); ctx.stroke(); ctx.setLineDash([]); ctx.lineWidth = 1;
-      const txt = l.label + (st.drag && st.drag.id === l.id ? ' → ' + fmt(price, dec) : ''); ctx.font = 'bold 11px ' + FONT.split(' ').slice(1).join(' ');
-      const tw = ctx.measureText(txt).width + 12, cw = l.cancel ? 18 : 0;
-      const ty = l.kind === 'position' ? y + 15 : y;                      // position tag sits to the right and just below its line
-      let bx = l.kind === 'position' ? pw - tw - cw - 24 : pw - tw - cw - 90;
-      for (let k = 0; k < 12; k++) { const hit = st.g.extBoxes.find(o => Math.abs(o.y - ty) < 19 && bx < o.cx1 + 6 && bx + tw + cw > o.x0 - 6); if (!hit) break; bx = hit.x0 - tw - cw - 8; }
-      ctx.fillStyle = l.labelColor || l.color; ctx.fillRect(bx, ty - 9, tw + cw, 18); ctx.fillStyle = l.labelText || '#000'; ctx.textAlign = 'left'; ctx.fillText(txt, bx + 6, ty + .5);
-      if (cw) { ctx.fillStyle = 'rgba(0,0,0,.35)'; ctx.fillRect(bx + tw, ty - 9, cw, 18); ctx.fillStyle = '#fff'; ctx.fillText('✕', bx + tw + 4, ty + .5); }
-      ctx.font = FONT; st.g.extBoxes.push({ id: l.id, y: ty, x0: bx, x1: bx + tw, cx0: bx + tw, cx1: bx + tw + cw, drag: !!l.draggable, price: l.price, line: l });
+    const old = st.extBoxes || [], m = st.mouse, boxes = st.g.extBoxes = st.extBoxes = [], tags = st.g.extTags = [], dec = st.meta.dec ?? 2, ls = extLines();
+    const dg = st.drag && st.drag.type === 'ext' ? st.drag : null, lead = dg && ls.find(l => l.id === dg.id), dt = lead ? dg.price - lead.price : 0;
+    const at = l => l === lead ? dg.price : dg && l.follow != null && l.follow === dg.id ? l.price + dt : l.price;   // stop and target travel with the entry
+    const hov = !dg && m && st.tool === 'cursor' && m.x < pw ? old.find(b => Math.abs(m.y - b.y) <= 11 && m.x >= b.x0 && m.x <= b.cx1) || old.find(b => Math.abs(m.y - b.ly) < 4) : null, hot = st.extHot = dg ? dg.id : hov ? hov.id : null;
+    const cl = v => Math.max(0, Math.min(mainH, v)), sans = 'Inter,system-ui,sans-serif';
+    for (const l of ls) if (l.zone) { const e = ls.find(x => x.id === l.zone.id), a = cl(Y(at(l))), b = cl(Y(e ? at(e) : l.zone.p)); ctx.globalAlpha = .07; ctx.fillStyle = l.color; ctx.fillRect(0, Math.min(a, b), pw, Math.abs(a - b)); ctx.globalAlpha = 1; }
+    for (const l of ls) {
+      const price = at(l), y = Y(price); if (y < 0 || y > mainH) continue;
+      const on = hot === l.id, pos = l.kind === 'position', col = l.color, live = l === lead && l.live ? l.live(price) : l;
+      ctx.strokeStyle = col; ctx.lineWidth = on ? 2 : pos ? 1.5 : 1; ctx.setLineDash(pos ? [] : [5, 4]); ctx.beginPath(); ctx.moveTo(0, Math.round(y) + .5); ctx.lineTo(pw, Math.round(y) + .5); ctx.stroke(); ctx.setLineDash([]); ctx.lineWidth = 1;
+      // one rounded label: [ coloured name | money | ticks | x ]
+      const H = 24, f1 = '700 11px ' + sans, f2 = '600 12px ' + sans, f3 = '500 11px ' + sans, name = l.tag || '', txt = live.text || l.label || '', sub = live.sub || '';
+      ctx.font = f1; const w1 = name ? ctx.measureText(name).width + 18 : 0; ctx.font = f2; const w2 = ctx.measureText(txt).width + 18; ctx.font = f3; const w3 = sub ? ctx.measureText(sub).width + 10 : 0;
+      const cw = l.cancel ? 24 : 0, tw = w1 + w2 + w3, W = tw + cw, ty = Math.max(H / 2 + 1, Math.min(mainH - H / 2 - 1, pos ? y + 17 : y));   // the position label sits just below its line
+      let bx = Math.max(4, pw - W - (pw > 620 ? 150 : 12));
+      for (let k = 0; k < 12; k++) { const hit = boxes.find(o => Math.abs(o.y - ty) < H + 1 && bx < o.cx1 + 6 && bx + W > o.x0 - 6); if (!hit) break; bx = hit.x0 - W - 8; }
+      ctx.save(); ctx.beginPath(); ctx.roundRect(bx, ty - H / 2, W, H, 7); ctx.fillStyle = '#111'; ctx.fill(); ctx.clip();
+      if (w1) { ctx.fillStyle = col; ctx.fillRect(bx, ty - H / 2, w1, H); ctx.fillStyle = '#000'; ctx.font = f1; ctx.textAlign = 'left'; ctx.fillText(name, bx + 9, ty + .5); }
+      ctx.textAlign = 'left'; ctx.font = f2; ctx.fillStyle = l.tag && (l.live || pos) ? col : '#f2f2f2'; ctx.fillText(txt, bx + w1 + 9, ty + .5);
+      if (w3) { ctx.font = f3; ctx.fillStyle = '#a3a3a3'; ctx.fillText(sub, bx + w1 + w2 - 2, ty + .5); }
+      if (cw) { const x = bx + tw + cw / 2, over = m && Math.abs(m.y - ty) <= 11 && m.x >= bx + tw && m.x <= bx + W; if (over) { ctx.fillStyle = '#2e2e2e'; ctx.fillRect(bx + tw, ty - H / 2, cw, H); } ctx.strokeStyle = over ? '#fff' : '#a3a3a3'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(x - 3.5, ty - 3.5); ctx.lineTo(x + 3.5, ty + 3.5); ctx.moveTo(x + 3.5, ty - 3.5); ctx.lineTo(x - 3.5, ty + 3.5); ctx.stroke(); }
+      ctx.restore(); ctx.strokeStyle = col; ctx.lineWidth = on ? 2 : 1; ctx.beginPath(); ctx.roundRect(bx + .5, ty - H / 2 + .5, W - 1, H - 1, 7); ctx.stroke(); ctx.lineWidth = 1;
+      ctx.font = FONT; tags.push([y, fmt(price, dec), col]);
+      boxes.push({ id: l.id, y: ty, ly: y, x0: bx, x1: bx + tw, cx0: bx + tw, cx1: bx + W, drag: !!l.draggable, price: l.price, line: l });
     }
   }
   function drawMarks(ctx, pw, Y, mainH) {
@@ -845,12 +886,9 @@ const PC = (() => {
     } catch (e) { }
   }
   function extHit(m) {
-    for (const b of (st.g && st.g.extBoxes) || []) {
-      if (Math.abs(m.y - b.y) > 9) continue;
-      if (b.cx1 > b.cx0 && m.x >= b.cx0 && m.x <= b.cx1) return { id: b.id, close: true, line: b.line };
-      if ((m.x >= b.x0 && m.x <= b.x1) || Math.abs(m.y - b.y) < 4) return { id: b.id, drag: b.drag, price: b.price, line: b.line };
-    }
-    return null;
+    const bs = (st.g && st.g.extBoxes) || [], res = b => ({ id: b.id, drag: b.drag, price: b.price, line: b.line });
+    for (const b of bs) if (Math.abs(m.y - b.y) <= 12) { if (b.cx1 > b.cx0 && m.x >= b.cx0 && m.x <= b.cx1) return { id: b.id, close: true, line: b.line }; if (m.x >= b.x0 && m.x <= b.x1) return res(b); }   // labels first, then the lines
+    const b = bs.find(b => Math.abs(m.y - b.ly) < 4); return b ? res(b) : null;
   }
   // price alerts on horizontal lines (right-click a line → "Alert when crossed")
   function checkAlerts(prevLast, last) {
@@ -1014,7 +1052,72 @@ const PC = (() => {
     setTool('cursor'); syncToggles();
   }
   const savePos = () => { const el = st.indEl; if (!el) return; const r = el.getBoundingClientRect(); LS.set('qt.ip', { x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height) }); };
+  // ------------------------------------------------------------ settings window of one indicator
+  const PNAMES = { len: 'Length', mult: 'Width (multiplier)', pct: 'Percent', bands: 'Bands', fast: 'Fast length', slow: 'Slow length', sig: 'Signal length', smooth: 'Smoothing', tenkan: 'Tenkan', kijun: 'Kijun', span: 'Span' };
+  const pKeys = ind => Object.keys(KINDS[ind.kind].p).filter(q => q !== 'base');
+  function setParam(ind, q, txt) {   // false when the value is not usable
+    let v = parseFloat(txt); if (!isFinite(v)) return false; if (q !== 'mult' && q !== 'pct') v = Math.round(v);
+    if (!(v > 0 || (v === 0 && q === 'bands'))) return false; ind.p[q] = v; return true;
+  }
+  let setInd = null;
+  function closeIndSet() { setInd = null; const w = st.indEl && st.indEl.parentNode.querySelector('#ind-set'); if (w) w.remove(); }
+  function openIndSet(ind) {
+    closeIndSet(); setInd = ind; const K = KINDS[ind.kind], undo = JSON.stringify(ind);
+    const w = document.createElement('div'); w.id = 'ind-set'; w.setAttribute('role', 'dialog'); w.setAttribute('aria-label', K.label + ' settings'); st.indEl.parentNode.appendChild(w);
+    // the look before your own changes, read from the indicator itself on 4 made-up bars
+    const f4 = v => [v, v, v, v], FAKE = { o: f4(1), h: f4(2), l: f4(1), c: [1, 2, 1, 2], v: f4(1), t: [1, 2, 3, 4], vwap: f4(1), up1: f4(1), dn1: f4(1), up2: f4(1), dn2: f4(1) };
+    const sty = key => ind.s && ind.s[key] || {};
+    const put = (key, o) => { ind.s = ind.s || {}; ind.s[key] = { ...ind.s[key], ...o }; for (const q in ind.s[key]) if (ind.s[key][q] === undefined) delete ind.s[key][q]; live(); };
+    const live = () => { saveInds(); recompute(); if (st.indEl.classList.contains('on')) buildIndPanel(st.indEl); };
+    const opts = (list, cur) => list.map(([v, l]) => `<option value="${v}" ${String(v) === String(cur) ? 'selected' : ''}>${l}</option>`).join('');
+    const sw = (key, c) => `<label class="ip-sw" style="--c:${c}" title="Color"><input type="color" data-c="${key}" value="${c}" aria-label="Color"></label>`;
+    const eye = (key, name) => `<label class="ip-tg" title="Show / hide"><input type="checkbox" data-vis="${key}" ${sty(key).off ? '' : 'checked'} aria-label="Show ${name}"><i></i></label>`;
+    const slide = (key, a) => `<label class="is-op">Strength <input type="range" min="0" max="100" value="${Math.round(a * 100)}" data-op="${key}"><b>${Math.round(a * 100)}%</b></label>`;
+    let rows = [];
+    const colourOf = key => { const r = rows.find(x => x.key === key); return key === 'main' || key === 'name' ? (ind.color || K.color) : sty(key).c || (r && r.def()) || '#ffffff'; };
+    function body() {
+      const raw = () => { try { return computeRaw(ind, FAKE, 252); } catch (e) { return { lines: [], fills: [], hist: [], hlines: [] }; } }, R = raw(), seen = new Set(); rows = [];
+      R.lines.forEach((l, i) => { const key = lineKey(ind, l, i); if (seen.has(key)) return; seen.add(key);
+        const name = ind.kind === 'vwap' ? VNAMES[key] : LNAMES[ind.kind] ? LNAMES[ind.kind][i][1] : 'Line', dn = !(l.dash && l.dash.length) ? 'solid' : l.dash[0] === 2 ? 'dotted' : 'dashed';
+        rows.push({ key, name, def: () => rgbaOf(raw().lines[i].color).hex, ctl: `<select data-w="${key}" aria-label="Thickness">${opts([[1, 'Thin'], ['', 'Normal'], [2, 'Medium'], [3, 'Thick'], [4, 'Extra thick']], sty(key).w || '')}</select><select data-d="${key}" aria-label="Line style">${opts([['solid', 'Solid'], ['dashed', 'Dashed'], ['dotted', 'Dotted']], sty(key).d || dn)}</select>`, vis: true }); });
+      if (ind.kind === 'vwap') rows.reverse();
+      if (R.fills.length) rows.push({ key: 'fill', name: ind.kind === 'ichi' ? 'Cloud shading' : 'Shading', def: () => rgbaOf(raw().fills[0].color).hex, ctl: slide('fill', sty('fill').o ?? rgbaOf(R.fills[0].color).a), vis: true });
+      const nc = rows.length; if (R.hist.length && R.lines.length) rows.push({ key: 'hist', name: 'Bars', nocol: true, ctl: '', vis: true });
+      (HNAMES[ind.kind] || []).forEach(([c, name], i) => rows.push({ key: 'h' + i, name, def: () => rgbaOf(c).hex, ctl: '' }));
+      if (ind.kind === 'vol') rows.push({ key: 'op', name: 'Bars', nocol: true, ctl: slide('op', sty('op').o ?? .28) });
+      if (R.hlines.length) rows.push({ key: 'hl', name: 'Guide levels', def: () => '#2a3442', ctl: R.hlines.map((v, i) => `<input type="number" step="any" data-hl="${i}" value="${(sty('hl').v || [])[i] ?? v}" aria-label="Guide level ${i + 1}">`).join(''), vis: true });
+      if (!seen.has('main') && ind.kind !== 'vol') rows.push({ key: 'name', name: 'Name on the chart', ctl: '' });
+      const ps = pKeys(ind);
+      w.innerHTML = `<div class="ip-head"><div><div class="ip-title">${K.label}</div><div class="ip-sub">Changes show on the chart right away and are saved</div></div><button type="button" class="ip-x" data-x title="Close" aria-label="Close">✕</button></div>
+        <div class="is-body">${ps.length ? `<div class="is-h">VALUES</div><div class="is-ps">${ps.map(q => `<label>${PNAMES[q] || q}${q === 'bands' ? `<select data-p="bands">${opts([[0, 'Off'], [1, '1'], [2, '2']], Math.max(0, Math.min(2, Math.floor(ind.p.bands ?? 2))))}</select>` : `<input type="number" step="any" data-p="${q}" value="${ind.p[q] ?? K.p[q]}">`}</label>`).join('')}</div>` : ''}
+        <div class="is-h">COLORS AND LINES</div>${rows.map(r => `<div class="is-row${sty(r.key).off ? ' off' : ''}" data-row="${r.key}">${r.nocol ? '<span class="is-nosw"></span>' : sw(r.key, colourOf(r.key))}<span class="is-n">${r.name}</span><span class="is-ctl">${r.ctl}</span>${r.vis ? eye(r.key, r.name) : '<span class="is-notg"></span>'}</div>`).join('')}
+        <div class="is-h">SHOW ON</div><div class="ip-seg is-seg">${[['all', 'All timeframes'], ['intraday', 'Intraday only'], ['daily', 'Daily and up']].map(([v, l]) => `<button type="button" data-tf="${v}" class="${(ind.tf || 'all') === v ? 'on' : ''}">${l}</button>`).join('')}</div></div>
+        <div class="is-foot"><button type="button" data-def>Back to default</button><button type="button" data-undo>Undo changes</button><span class="spacer"></span><button type="button" class="ok" data-x>Done</button></div>`;
+      const all = (q, fn) => w.querySelectorAll(q).forEach(fn);
+      const paint = () => all('[data-c]', x => { const c = colourOf(x.dataset.c); x.parentNode.style.setProperty('--c', c); if (x.value !== c) x.value = c; });
+      all('[data-x]', b => b.onclick = closeIndSet);
+      all('[data-c]', x => x.oninput = () => { const k = x.dataset.c; if (k === 'main' || k === 'name') { ind.color = x.value; live(); } else put(k, { c: x.value }); paint(); });
+      all('[data-w]', x => x.onchange = () => put(x.dataset.w, { w: +x.value || undefined }));
+      all('[data-d]', x => x.onchange = () => put(x.dataset.d, { d: x.value }));
+      all('[data-vis]', x => x.onchange = () => { put(x.dataset.vis, { off: x.checked ? undefined : true }); x.closest('.is-row').classList.toggle('off', !x.checked); });
+      all('[data-op]', x => x.oninput = () => { x.nextElementSibling.textContent = x.value + '%'; put(x.dataset.op, { o: x.value / 100 }); });
+      all('[data-hl]', x => x.onchange = () => { const v = R.hlines.map((d0, i) => (sty('hl').v || [])[i] ?? d0), n = parseFloat(x.value); if (isFinite(n)) { v[+x.dataset.hl] = n; put('hl', { v }); } else x.value = v[+x.dataset.hl]; });
+      all('[data-p]', x => x.onchange = () => { const ok = setParam(ind, x.dataset.p, x.value); if (ok) live(); if (x.tagName === 'SELECT') body(); else x.value = ind.p[x.dataset.p] ?? K.p[x.dataset.p]; });
+      all('[data-tf]', b => b.onclick = () => { ind.tf = b.dataset.tf; live(); all('[data-tf]', z => z.classList.toggle('on', z === b)); });
+      w.querySelector('[data-def]').onclick = () => { delete ind.s; delete ind.line; ind.color = K.color; ind.p = { ...K.p }; ind.tf = 'all'; live(); body(); };
+      w.querySelector('[data-undo]').onclick = () => { const o = JSON.parse(undo); for (const q in ind) if (!['on', 'hidden', 'min'].includes(q)) delete ind[q]; for (const q in o) if (!['on', 'hidden', 'min'].includes(q)) ind[q] = o[q]; live(); body(); };
+      w.querySelector('.ip-head').onmousedown = e => { if (e.target.closest('button')) return; e.preventDefault(); const r = w.getBoundingClientRect(), dx = e.clientX - r.left, dy = e.clientY - r.top;
+        const mv = ev => { w.style.left = Math.max(0, Math.min(innerWidth - 80, ev.clientX - dx)) + 'px'; w.style.top = Math.max(0, Math.min(innerHeight - 40, ev.clientY - dy)) + 'px'; }, up = () => { removeEventListener('mousemove', mv); removeEventListener('mouseup', up); };
+        addEventListener('mousemove', mv); addEventListener('mouseup', up); };
+    }
+    w.addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Escape') closeIndSet(); });
+    body();
+    // beside the Indicators window when there is room, else on the right
+    const W = w.offsetWidth, p = st.indEl.classList.contains('on') ? st.indEl.getBoundingClientRect() : null;
+    w.style.left = Math.max(8, p && p.right + 10 + W < innerWidth ? p.right + 10 : innerWidth - W - 90) + 'px'; w.style.top = Math.max(8, Math.min(p ? p.top : 110, innerHeight - w.offsetHeight - 10)) + 'px';
+  }
   function buildIndPanel(el) {
+    const keep = ['#ip-list', '#ip-grid'].map(q => { const x = el.querySelector(q); return x ? x.scrollTop : 0; });
     const GROUPS = ['All', 'Trend', 'Bands', 'Volume', 'Momentum', 'Volatility'];
     const ui = el._ui || (el._ui = { cat: 'All', q: '' });
     const esc = t => String(t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -1038,8 +1141,7 @@ const PC = (() => {
         const K = KINDS[ind.kind]; if (!K) return '';
         const opts = (list, cur) => list.map(([v, l]) => `<option value="${v}" ${String(v) === String(cur) ? 'selected' : ''}>${l}</option>`).join('');
         const nb = Math.max(0, Math.min(2, Math.floor(ind.p.bands ?? 2)));
-        const ps = ind.kind === 'vwap' ? `<label class="ip-p"><span>bands</span><select data-k="${k}" data-p="bands">${opts([[0, 'Off'], [1, '1'], [2, '2']], nb)}</select></label>
-          <label class="ip-p"><span>band line</span><select data-ln="${k}" ${nb ? '' : 'disabled'}>${opts([['solid', 'Solid'], ['dashed', 'Dashed'], ['dotted', 'Dotted']], ind.line || 'dashed')}</select></label>` : Object.keys(K.p).map(q => `<label class="ip-p"><span>${q}</span><input type="number" step="any" data-k="${k}" data-p="${q}" value="${ind.p[q] ?? K.p[q]}"></label>`).join('');
+        const ps = ind.kind === 'vwap' ? `<label class="ip-p"><span>bands</span><select data-k="${k}" data-p="bands">${opts([[0, 'Off'], [1, '1'], [2, '2']], nb)}</select></label>` : pKeys(ind).map(q => `<label class="ip-p"><span>${q}</span><input type="number" step="any" data-k="${k}" data-p="${q}" value="${ind.p[q] ?? K.p[q]}"></label>`).join('');
         const tf = ind.tf || 'all';
         return `<div class="ip-row${ind.on ? '' : ' off'}" draggable="true" data-i="${k}">
           <span class="ip-grip" title="Drag to reorder">⋮⋮</span>
@@ -1048,11 +1150,12 @@ const PC = (() => {
           <div class="ip-ps">${ps}</div>
           <div class="ip-seg" title="Show on which timeframes">${['all', 'intraday', 'daily'].map(t => `<button data-tf="${k}" data-v="${t}" class="${tf === t ? 'on' : ''}">${t === 'all' ? 'All' : t === 'intraday' ? 'Intra' : 'Daily'}</button>`).join('')}</div>
           <label class="ip-tg" title="Show / hide"><input type="checkbox" data-on="${k}" ${ind.on ? 'checked' : ''}><i></i></label>
+          <button class="ip-gear" data-set="${k}" title="Settings: colors, lines and values" aria-label="${K.label} settings"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2.4"/><circle cx="9" cy="17" r="2.4"/></svg></button>
           <button class="ip-del" data-del="${k}" title="Remove">✕</button></div>`;
       }).join('') : '<div class="ip-empty">No indicators yet. Pick one below.</div>';
       list.querySelectorAll('[data-on]').forEach(x => x.onchange = () => { st.inds[x.dataset.on].on = x.checked; x.closest('.ip-row').classList.toggle('off', !x.checked); save(); });
-      list.querySelectorAll('[data-p]').forEach(x => x.onchange = () => { const v = parseFloat(x.value); if (isFinite(v) && (v > 0 || (v === 0 && x.dataset.p === 'bands'))) st.inds[x.dataset.k].p[x.dataset.p] = v; save(); if (x.tagName === 'SELECT') renderList(); });
-      list.querySelectorAll('[data-ln]').forEach(x => x.onchange = () => { st.inds[x.dataset.ln].line = x.value; save(); });
+      list.querySelectorAll('[data-p]').forEach(x => x.onchange = () => { setParam(st.inds[x.dataset.k], x.dataset.p, x.value); save(); renderList(); if (setInd === st.inds[x.dataset.k]) openIndSet(setInd); });
+      list.querySelectorAll('[data-set]').forEach(x => x.onclick = () => openIndSet(st.inds[x.dataset.set]));
       list.querySelectorAll('[data-col]').forEach(x => x.oninput = () => { st.inds[x.dataset.col].color = x.value; x.parentNode.style.setProperty('--c', x.value); saveInds(); recompute(); });
       list.querySelectorAll('[data-tf]').forEach(x => x.onclick = () => { st.inds[x.dataset.tf].tf = x.dataset.v; save(); renderList(); });
       list.querySelectorAll('[data-del]').forEach(x => x.onclick = () => { const row = x.closest('.ip-row'); row.classList.add('gone'); setTimeout(() => { st.inds.splice(+x.dataset.del, 1); save(); renderList(); }, 160); });
@@ -1077,10 +1180,11 @@ const PC = (() => {
     el.querySelectorAll('[data-cat]').forEach(b => b.onclick = () => { ui.cat = b.dataset.cat; el.querySelectorAll('[data-cat]').forEach(x => x.classList.toggle('on', x === b)); renderGrid(); });
     el.querySelector('#ind-reset').onclick = () => { st.inds = JSON.parse(JSON.stringify(DEFAULT_INDS)); save(); renderList(); };
     el.querySelector('#ind-close').onclick = () => el.classList.remove('on');
-    renderList(); renderGrid();
+    renderList(); renderGrid(); ['#ip-list', '#ip-grid'].forEach((q, i) => { el.querySelector(q).scrollTop = keep[i]; });
   }
 
   function recompute() {
+    if (setInd && !st.inds.includes(setInd)) closeIndSet();
     const d = st.d; if (!d) return;
     const dt = st.dt, ppy = st.meta.intraday ? 252 * ((/=F$/.test(st.meta.sym) ? 23 : 6.5) * 3600 / dt) : (st.meta.iv === '1wk' ? 52 : 252);
     st.comp = st.inds.filter(tfOk).map(ind => ({ ind, out: compute(ind, d, ppy) }));

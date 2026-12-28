@@ -67,7 +67,7 @@ const PAPER = (() => {
     const o = A.orders.find(x => x.id === id); if (!o) return;
     A.orders = A.orders.filter(x => x.id !== id); save(); if (!quiet) { UI.toast(`Order #${id} cancelled`, 'info'); beep('cancel'); } render();
   }
-  function modify(id, price) { const o = A.orders.find(x => x.id === id); if (!o) return; o.price = roundTick(price, o.sym); save(); UI.toast(`Order #${id} moved to ${f2(o.price, dp(o.sym))}`, 'info'); check(o.sym); render(); }
+  function modify(id, price) { const o = A.orders.find(x => x.id === id); if (!o) return; const v = roundTick(price, o.sym), dt = v - o.price; o.price = v; for (const k of ['tp', 'sl']) if (o[k]) o[k] = roundTick(o[k] + dt, o.sym); save(); UI.toast(`Order #${id} moved to ${f2(o.price, dp(o.sym))}`, 'info'); check(o.sym); render(); }
   function check(sym) {
     const px = PX[sym]; if (px == null) return;
     const slip = cfg().slipTicks * spec(sym).tick;
@@ -119,7 +119,10 @@ const PAPER = (() => {
   setInterval(() => { for (const s of symbols()) if (s !== S.sym && !(S.quotes[s] && Date.now() - (S.quotes[s]._t || 0) < 6000)) fetchPx(s); snap(); }, 4000);
 
   // ---------------------------------------------------------------- order panel (opens from the TRADE buttons)
-  const T = { side: 'buy', type: 'market', qty: null, tpOn: false, slOn: false, tif: 'Day', price: null, tp: null, sl: null, editing: null, tab: 'order' };
+  // The ticket remembers: the price of each order type, your own stop / target PRICES (want), and their distance from the entry (dist, saved per symbol).
+  const TK = (() => { try { return JSON.parse(localStorage.getItem('rod.ticket')) || {}; } catch (e) { return {}; } })();
+  const T = { side: 'buy', type: 'market', qty: null, tpOn: !!TK.tpOn, slOn: !!TK.slOn, exSet: TK.tpOn !== undefined, tif: 'Day', px: {}, want: { buy: {}, sell: {} }, dist: null, sent: false, editing: null, tab: 'order' };
+  const saveTk = () => { try { localStorage.setItem('rod.ticket', JSON.stringify({ tpOn: T.tpOn, slOn: T.slOn, dist: Object.assign({}, TK.dist, T.sym && T.dist ? { [T.sym]: T.dist } : {}) })); if (T.sym && T.dist) TK.dist = Object.assign({}, TK.dist, { [T.sym]: T.dist }); } catch (e) { } };
   const getQty = () => T.qty || cfg().defQty;
   let panel = null;
   const isOpen = () => panel && panel.classList.contains('open');
@@ -127,111 +130,125 @@ const PAPER = (() => {
     if (!panel) buildPanel();
     if (side) T.side = side;
     panel.classList.add('open'); document.body.classList.add('trade-open');
-    resetLevels(); renderPanel(true);
+    T.sent = false; renderPanel(true);
   }
   function closePanel() { if (panel) panel.classList.remove('open'); document.body.classList.remove('trade-open'); PC.redraw(); }
   function togglePanel() { isOpen() ? closePanel() : openPanel(); }
-  const tk = () => spec(S.sym).tick;
+  const tk = () => spec(S.sym).tick, sgn = () => T.side === 'buy' ? 1 : -1;
+  function syncSym() {   // new symbol: start clean, with the distances last used on it
+    const px = PX[S.sym]; if (px == null) return false; if (T.sym === S.sym && T.dist) return true;
+    const c = cfg(), far = c.slPts > px * .05 || c.tpPts > px * .1;   // 20 / 40 points make no sense on a $30 stock: use 1% / 2%
+    T.sym = S.sym; T.px = {}; T.want = { buy: {}, sell: {} }; T.sent = false;
+    T.dist = Object.assign({}, (TK.dist || {})[S.sym] || { tp: far ? px * .02 : c.tpPts, sl: far ? px * .01 : c.slPts }); return true;
+  }
+  const pk = () => T.side + T.type;
+  function getPrice() {
+    const px = PX[S.sym]; if (T.type === 'market' || px == null) return null;
+    if (T.px[pk()] == null) T.px[pk()] = roundTick(T.type === 'stop' ? px + sgn() * 4 * tk() : T.side === 'buy' ? px + tk() : px, S.sym);   // limit starts AT the market (fills now): drag the line to wait for a better price
+    return T.px[pk()];
+  }
   function ref() {   // entry reference: limit/stop price, else ask (buy) / bid (sell)
-    const px = PX[S.sym]; if (T.type !== 'market' && T.price) return T.price;
-    return px == null ? null : T.side === 'buy' ? px + tk() : px;
+    const px = PX[S.sym]; if (px == null || !syncSym()) return null; if (T.type !== 'market') return getPrice();
+    return T.side === 'buy' ? px + tk() : px;
   }
-  function resetLevels() {
-    const px = PX[S.sym], c = cfg(); if (px == null) return;
-    if (!T.price || T.sym !== S.sym) T.price = roundTick(T.type === 'stop' ? (T.side === 'buy' ? px + 4 * tk() : px - 4 * tk()) : (T.side === 'buy' ? px + tk() : px), S.sym);   // limit starts AT the market (fills now): drag the line to wait for a better price
-    T.sym = S.sym; const r = ref(), sg = T.side === 'buy' ? 1 : -1;
-    T.tp = roundTick(r + sg * c.tpPts, S.sym); T.sl = roundTick(r - sg * c.slPts, S.sym);
+  const levOk = (k, v, r) => v > 0 && (k === 'tp' ? 1 : -1) * sgn() * (v - r) > 0;   // target on the winning side, stop on the losing side
+  function lev(k) {   // your own price when it makes sense for this entry, else the same distance from the entry
+    const r = ref(); if (r == null) return null; const w = T.want[T.side][k];
+    return w != null && levOk(k, w, r) ? w : roundTick(r + (k === 'tp' ? 1 : -1) * sgn() * Math.max(tk(), T.dist[k]), S.sym);
   }
+  const levMoved = k => { const r = ref(), w = T.want[T.side][k]; return r != null && w != null && !levOk(k, w, r); };
+  function setLev(k, v) { const r = ref(); if (r == null || !(v > 0)) return; T.want[T.side][k] = v; if (levOk(k, v, r)) T.dist[k] = Math.abs(v - r); T[k + 'On'] = true; T.exSet = true; T.sent = false; saveTk(); }
+  function setTicks(k, n) { if (ref() == null || !(n > 0)) return; T.want[T.side][k] = null; T.dist[k] = n * tk(); T[k + 'On'] = true; T.exSet = true; T.sent = false; saveTk(); }
+  function moveEntry(v) { const dt = v - getPrice(), w = T.want[T.side]; T.px[pk()] = v; for (const k of ['tp', 'sl']) if (w[k] != null) w[k] = roundTick(w[k] + dt, S.sym); T.sent = false; }
+  const TYPE_TXT = { market: 'Fills right away at the current price', limit: 'Waits for your price, or a better one', stop: 'Goes in when the price reaches your level' };
   function buildPanel() {
-    panel = document.createElement('aside'); panel.id = 'trade-panel';
+    panel = document.createElement('aside'); panel.id = 'trade-panel'; panel.setAttribute('aria-label', 'Paper trading');
+    const step = (a, name) => `<button type="button" ${a}="-1" aria-label="Less ${name}">−</button>`, stepUp = (a, name) => `<button type="button" ${a}="1" aria-label="More ${name}">+</button>`;
+    const exit = (k, name) => `<div class="od-exit ${k}" data-ex="${k}"><label class="od-exh"><span>${name}</span><b id="tp-${k}h"></b><span class="ip-tg"><input type="checkbox" id="tp-${k}on" aria-label="${name}"><i></i></span></label>
+          <div class="od-exf"><label>Price<input id="tp-${k}p" inputmode="decimal"></label><label>Ticks<input id="tp-${k}t" inputmode="numeric"></label></div><small id="tp-${k}n" hidden></small></div>`;
     panel.innerHTML = `
-      <div class="tp-head"><b id="tp-sym"></b><span class="tp-tag" id="tp-kind"></span><span class="spacer"></span>
-        <button class="tp-ic" id="tp-set" title="Trading settings">${IC('gear')}</button><button class="tp-ic" id="tp-close" title="Close (Esc)">✕</button></div>
-      <div class="tp-tabs"><button data-tt="order" class="on">Order</button><button data-tt="pos">Positions <span id="tp-npos"></span></button></div>
+      <div class="od-head"><div><b id="tp-sym"></b><span id="tp-kind"></span></div><span class="spacer"></span>
+        <button type="button" class="od-ic" id="tp-set" title="Trading settings" aria-label="Trading settings">${IC('gear')}</button><button type="button" class="od-ic" id="tp-close" title="Close (Esc)" aria-label="Close">✕</button></div>
+      <div class="od-seg od-tabs"><button type="button" data-tt="order" class="on">Order</button><button type="button" data-tt="pos">Positions <span id="tp-npos"></span></button></div>
       <div class="tp-body" data-tb="order">
-        <div class="tp-sides"><button class="tp-sell" data-side="sell"><span>Sell</span><b id="tp-bid">—</b></button><em id="tp-spread"></em><button class="tp-buy" data-side="buy"><span>Buy</span><b id="tp-ask">—</b></button></div>
-        <div class="tp-types">${['market', 'limit', 'stop'].map(t => `<button data-ty="${t}">${t[0].toUpperCase() + t.slice(1)}</button>`).join('')}</div>
-        <div class="tp-field" id="tp-pricef"><label>Price</label><div class="tp-in"><input id="tp-price" inputmode="decimal"><span class="tp-step"><i data-st="1">▲</i><i data-st="-1">▼</i></span></div><small id="tp-pricehint"></small></div>
-        <div class="tp-field"><label>Quantity <small id="tp-unit"></small></label><div class="tp-in"><input id="tp-qty" inputmode="numeric"><span class="tp-step"><i data-q="1">▲</i><i data-q="-1">▼</i></span></div><small id="tp-qhint"></small></div>
-        <div class="tp-info" id="tp-info"></div>
-        <div class="tp-sec">Exits</div>
-        <div class="tp-exit" data-ex="tp"><label class="tp-sw"><input type="checkbox" id="tp-tpon"><i></i>Take profit</label>
-          <div class="tp-2"><input id="tp-tpp" placeholder="price"><input id="tp-tpt" placeholder="ticks"></div><small id="tp-tph"></small></div>
-        <div class="tp-exit" data-ex="sl"><label class="tp-sw"><input type="checkbox" id="tp-slon"><i></i>Stop loss</label>
-          <div class="tp-2"><input id="tp-slp" placeholder="price"><input id="tp-slt" placeholder="ticks"></div><small id="tp-slh"></small></div>
-        <div class="tp-sec">Extra</div>
-        <div class="tp-field tp-row"><label>Time in force</label><select id="tp-tif"><option>Day</option><option>GTC</option><option>Week</option></select></div>
-        <div id="tp-pos" class="tp-pos"></div>
+        <div id="tp-pos"></div>
+        <div class="od-sides"><button type="button" class="sell" data-side="sell"><span>Sell</span><b id="tp-bid">—</b></button><button type="button" class="buy" data-side="buy"><span>Buy</span><b id="tp-ask">—</b></button></div>
+        <div class="od-seg">${['market', 'limit', 'stop'].map(t => `<button type="button" data-ty="${t}">${t[0].toUpperCase() + t.slice(1)}</button>`).join('')}</div>
+        <p class="od-note" id="tp-typen"></p>
+        <div class="od-row" id="tp-pricef"><label for="tp-price">Price<small id="tp-pricehint"></small></label><div class="od-num">${step('data-st', 'price')}<input id="tp-price" inputmode="decimal">${stepUp('data-st', 'price')}</div></div>
+        <div class="od-row"><label for="tp-qty">Quantity<small id="tp-unit"></small></label><div class="od-num">${step('data-q', 'quantity')}<input id="tp-qty" inputmode="numeric">${stepUp('data-q', 'quantity')}</div></div>
+        <div class="od-quick">${[1, 2, 3, 5, 10].map(n => `<button type="button" data-qq="${n}">${n}</button>`).join('')}</div>
+        ${exit('tp', 'Take profit')}${exit('sl', 'Stop loss')}
+        <div class="od-rr" id="tp-rr" hidden><span class="down" id="tp-rrl"></span><div><i id="tp-rrb"></i></div><span class="up" id="tp-rrw"></span><p id="tp-rrt"></p></div>
+        <div class="od-info" id="tp-info"></div>
+        <div class="od-info od-tif"><label for="tp-tif">Time in force</label><select id="tp-tif"><option>Day</option><option>GTC</option><option>Week</option></select></div>
       </div>
       <div class="tp-body" data-tb="pos" hidden><div id="tp-plist"></div></div>
-      <div class="tp-foot"><button id="tp-submit"></button></div>`;
+      <div class="od-foot"><button type="button" id="tp-submit"></button></div>`;
     document.body.appendChild(panel);
-    const q = s => panel.querySelector(s);
+    const q = s => panel.querySelector(s), all = (s, fn) => panel.querySelectorAll(s).forEach(fn);
     q('#tp-close').onclick = closePanel; q('#tp-set').onclick = () => SETTINGS.open('trade');
-    panel.querySelectorAll('[data-tt]').forEach(b => b.onclick = () => { T.tab = b.dataset.tt; panel.querySelectorAll('[data-tt]').forEach(x => x.classList.toggle('on', x === b)); panel.querySelectorAll('[data-tb]').forEach(x => x.hidden = x.dataset.tb !== T.tab); q('.tp-foot').hidden = T.tab !== 'order'; renderPanel(); });
-    panel.querySelectorAll('[data-side]').forEach(b => b.onclick = () => { T.side = b.dataset.side; T.price = null; resetLevels(); renderPanel(true); });
-    panel.querySelectorAll('[data-ty]').forEach(b => b.onclick = () => { T.type = b.dataset.ty; T.price = null; if (T.type !== 'market') { T.tpOn = true; T.slOn = true; } resetLevels(); renderPanel(true); });
-    panel.querySelectorAll('[data-st]').forEach(i => i.onclick = () => { T.price = roundTick((T.price || ref()) + +i.dataset.st * tk(), S.sym); renderPanel(true); });
-    panel.querySelectorAll('[data-q]').forEach(i => i.onclick = () => { T.qty = Math.max(1, getQty() + +i.dataset.q); renderPanel(true); });
-    const num = (id, fn) => { const el = q(id); el.onfocus = () => T.editing = id; el.onblur = () => { T.editing = null; renderPanel(true); }; el.oninput = () => { const v = parseFloat(el.value); if (isFinite(v)) { fn(v); renderPanel(false); } }; };
-    num('#tp-price', v => { T.price = v; });
-    num('#tp-qty', v => { T.qty = Math.max(1, Math.round(v)); });
-    const sg = () => T.side === 'buy' ? 1 : -1;
-    num('#tp-tpp', v => { T.tp = v; T.tpOn = true; }); num('#tp-slp', v => { T.sl = v; T.slOn = true; });
-    num('#tp-tpt', v => { T.tp = roundTick(ref() + sg() * v * tk(), S.sym); T.tpOn = true; }); num('#tp-slt', v => { T.sl = roundTick(ref() - sg() * v * tk(), S.sym); T.slOn = true; });
-    q('#tp-tpon').onchange = e => { T.tpOn = e.target.checked; renderPanel(true); }; q('#tp-slon').onchange = e => { T.slOn = e.target.checked; renderPanel(true); };
+    all('[data-tt]', b => b.onclick = () => { T.tab = b.dataset.tt; all('[data-tt]', x => x.classList.toggle('on', x === b)); all('[data-tb]', x => x.hidden = x.dataset.tb !== T.tab); q('.od-foot').hidden = T.tab !== 'order'; renderPanel(true); });
+    all('[data-side]', b => b.onclick = () => { T.side = b.dataset.side; T.sent = false; renderPanel(true); });
+    all('[data-ty]', b => b.onclick = () => { T.type = b.dataset.ty; T.sent = false; if (T.type !== 'market' && !T.exSet) { T.tpOn = true; T.slOn = true; } renderPanel(true); });   // stop, target and prices stay where you put them
+    all('[data-st]', i => i.onclick = () => { if (ref() == null) return; T.px[pk()] = roundTick(getPrice() + +i.dataset.st * tk(), S.sym); T.sent = false; renderPanel(true); });
+    all('[data-q]', i => i.onclick = () => { T.qty = Math.max(1, getQty() + +i.dataset.q); T.sent = false; renderPanel(true); });
+    all('[data-qq]', i => i.onclick = () => { T.qty = +i.dataset.qq; T.sent = false; renderPanel(true); });
+    const num = (id, fn) => { const el = q(id); el.onfocus = () => { T.editing = id; el.select(); }; el.onblur = () => { T.editing = null; renderPanel(true); }; el.oninput = () => { const v = parseFloat(el.value); if (isFinite(v)) { fn(v); renderPanel(false); } }; };
+    num('#tp-price', v => { if (v > 0 && ref() != null) { T.px[pk()] = v; T.sent = false; } });
+    num('#tp-qty', v => { T.qty = Math.max(1, Math.round(v)); T.sent = false; });
+    for (const k of ['tp', 'sl']) {
+      num(`#tp-${k}p`, v => setLev(k, v)); num(`#tp-${k}t`, v => setTicks(k, Math.round(v)));
+      q(`#tp-${k}on`).onchange = e => { T[k + 'On'] = e.target.checked; T.exSet = true; T.sent = false; saveTk(); renderPanel(true); };
+    }
     q('#tp-tif').onchange = e => { T.tif = e.target.value; };
     q('#tp-submit').onclick = submit;
-    panel.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.tagName === 'INPUT') { e.target.blur(); submit(); } if (e.key === 'Escape') closePanel(); });
+    panel.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.tagName === 'INPUT' && e.target.type !== 'checkbox') { e.target.blur(); submit(); } if (e.key === 'Escape') closePanel(); });
   }
   async function submit() {
     if (PX[S.sym] == null || (T.type === 'market' && Date.now() - (PXT[S.sym] || 0) > 1200)) await Promise.race([fetchPx(S.sym), new Promise(r => setTimeout(r, 700))]);   // fill on a fresh price, never wait long
     const r = ref(); if (r == null) { UI.toast('No price yet for ' + S.sym, 'err'); return; }
-    place({ sym: S.sym, side: T.side, type: T.type, qty: getQty(), price: T.type === 'market' ? null : T.price, tp: T.tpOn ? T.tp : null, sl: T.slOn ? T.sl : null, tif: T.tif });
+    const o = { sym: S.sym, side: T.side, type: T.type, qty: getQty(), price: getPrice(), tp: T.tpOn ? lev('tp') : null, sl: T.slOn ? lev('sl') : null, tif: T.tif };
+    T.sent = true;   // the real order lines take over from the preview; the next order starts with the same distances
+    if (place(o)) T.want[o.side] = {}; else T.sent = false; renderPanel(true);
   }
   function renderPanel(full) {
     updAcct(); if (!isOpen()) return;
-    const q = s => panel.querySelector(s), sym = S.sym, sp = spec(sym), px = PX[sym], d = dp(sym), c = cfg(), sg = T.side === 'buy' ? 1 : -1;
-    if (T.sym !== sym) { T.price = null; resetLevels(); }
-    q('#tp-sym').textContent = sym; q('#tp-kind').textContent = sp.fut ? 'FUTURE' : /=X$/.test(sym) ? 'FX' : /-USD$/.test(sym) ? 'CRYPTO' : 'STOCK';
-    const bid = px, ask = px != null ? px + sp.tick : null;
+    const q = s => panel.querySelector(s), sym = S.sym, sp = spec(sym), px = PX[sym], d = dp(sym), dd = Math.max(d, 2);
+    q('#tp-sym').textContent = sym; q('#tp-kind').textContent = sp.fut ? 'Future' : /=X$/.test(sym) ? 'FX' : /-USD$/.test(sym) ? 'Crypto' : 'Stock';
     const setP = (el, v) => { const old = parseFloat(el.dataset.v); el.textContent = f2(v, d); if (v != null && isFinite(old) && v !== old) { el.parentElement.classList.remove('fl-up', 'fl-dn'); void el.offsetWidth; el.parentElement.classList.add(v > old ? 'fl-up' : 'fl-dn'); } el.dataset.v = v; };
-    setP(q('#tp-bid'), bid); setP(q('#tp-ask'), ask); q('#tp-spread').textContent = sp.tick;
-    panel.querySelectorAll('[data-side]').forEach(b => b.classList.toggle('on', b.dataset.side === T.side));
-    panel.querySelectorAll('[data-ty]').forEach(b => b.classList.toggle('on', b.dataset.ty === T.type));
-    q('#tp-pricef').style.display = T.type === 'market' ? 'none' : '';
-    const r = ref(), qty = getQty();
-    if (T.type !== 'market' && T.price && px != null) { const tks = Math.round((T.price - (T.side === 'buy' ? ask : bid)) / sp.tick); q('#tp-pricehint').textContent = `${T.side === 'buy' ? 'Ask' : 'Bid'} ${tks >= 0 ? '+' : '−'} ${Math.abs(tks)} ticks`; }
-    if (full || T.editing !== '#tp-price') q('#tp-price').value = T.price ? (+T.price).toFixed(Math.max(d, 2)) : '';
-    if (full || T.editing !== '#tp-qty') q('#tp-qty').value = qty;
-    q('#tp-unit').textContent = sp.fut ? 'contracts' : 'shares';
-    const riskPts = T.slOn && r ? Math.abs(r - T.sl) : null;
-    q('#tp-qhint').innerHTML = riskPts != null ? `risk <b class="down">$${(riskPts * sp.pv * qty).toLocaleString('en-US', { maximumFractionDigits: 2 })}</b>` : '';
-    const tt = totals(), notional = r ? r * qty * sp.pv : 0;
-    q('#tp-info').innerHTML = `<span>Trade value</span><b>${notional ? money(notional) : '—'}</b><span>${sp.fut ? 'Point / tick value' : 'Tick'}</span><b>${sp.fut ? `$${sp.pv} / $${(sp.pv * sp.tick).toFixed(2)}` : sp.tick}</b><span>Equity</span><b class="${tt.eq >= A.start ? 'up' : 'down'}">${money(tt.eq)}</b>`;
-    q('#tp-tpon').checked = T.tpOn; q('#tp-slon').checked = T.slOn;
-    panel.querySelector('[data-ex="tp"]').classList.toggle('on', T.tpOn); panel.querySelector('[data-ex="sl"]').classList.toggle('on', T.slOn);
-    if (r != null) {
-      if (!T.tp || !T.sl) resetLevels();
-      const tpT = Math.round((T.tp - r) * sg / sp.tick), slT = Math.round((r - T.sl) * sg / sp.tick);
-      if (full || T.editing !== '#tp-tpp') q('#tp-tpp').value = (+T.tp).toFixed(Math.max(d, 2)); if (full || T.editing !== '#tp-tpt') q('#tp-tpt').value = tpT;
-      if (full || T.editing !== '#tp-slp') q('#tp-slp').value = (+T.sl).toFixed(Math.max(d, 2)); if (full || T.editing !== '#tp-slt') q('#tp-slt').value = slT;
-      q('#tp-tph').innerHTML = `<span class="up">+${money(Math.abs(T.tp - r) * sp.pv * qty)}</span>`; q('#tp-slh').innerHTML = `<span class="down">−${money(Math.abs(r - T.sl) * sp.pv * qty)}</span>${T.tpOn && T.slOn ? ` · R:R ${(tpT / (slT || 1)).toFixed(2)}` : ''}`;
+    setP(q('#tp-bid'), px); setP(q('#tp-ask'), px != null ? px + sp.tick : null);
+    const seg = (a, v) => panel.querySelectorAll(`[data-${a}]`).forEach(b => { const on = b.dataset[a] === String(v); b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
+    const r = ref(), qty = getQty(), price = getPrice(); seg('side', T.side); seg('ty', T.type); seg('qq', qty);
+    q('#tp-typen').textContent = TYPE_TXT[T.type]; q('#tp-pricef').hidden = T.type === 'market';
+    if (price != null) { const n = Math.round((price - (T.side === 'buy' ? px + sp.tick : px)) / sp.tick); q('#tp-pricehint').textContent = n ? `${Math.abs(n)} ticks ${n > 0 ? 'above' : 'below'} now` : 'at the current price'; }
+    const val = (id, v) => { if (full || T.editing !== id) q(id).value = v; };
+    val('#tp-price', price != null ? price.toFixed(dd) : ''); val('#tp-qty', qty); q('#tp-unit').textContent = sp.fut ? 'contracts' : 'shares';
+    const usd = {}, tks = {};
+    for (const k of ['tp', 'sl']) {
+      const on = T[k + 'On'], v = lev(k), box = panel.querySelector(`[data-ex="${k}"]`), mv = on && levMoved(k), n = q(`#tp-${k}n`); q(`#tp-${k}on`).checked = on; box.classList.toggle('on', on);
+      if (v == null) continue; tks[k] = Math.round(Math.abs(v - r) / sp.tick); usd[k] = Math.abs(v - r) * sp.pv * qty;
+      val(`#tp-${k}p`, v.toFixed(dd)); val(`#tp-${k}t`, tks[k]);
+      q(`#tp-${k}h`).textContent = on ? (k === 'tp' ? '+' : '−') + money(usd[k]) : 'Off';
+      n.hidden = !mv; if (mv) n.textContent = `${f2(T.want[T.side][k], d)} is ${(T.want[T.side][k] > r) ? 'above' : 'below'} the entry, so it keeps the same distance.`;
     }
-    if (T.type !== 'market') PC.redraw();
-    const sb = q('#tp-submit'); sb.className = T.side === 'buy' ? 'buy' : 'sell';
-    sb.innerHTML = `${T.side === 'buy' ? 'Buy' : 'Sell'}<small>${qty} ${sym} @ ${T.type === 'market' ? 'MARKET' : f2(T.price, d) + ' ' + T.type.toUpperCase()}${T.tpOn || T.slOn ? ' · bracket' : ''}</small>`;
+    const rr = q('#tp-rr'), both = r != null && T.tpOn && T.slOn; rr.hidden = !both;
+    if (both) { q('#tp-rrl').textContent = '−$' + Math.round(usd.sl).toLocaleString('en-US'); q('#tp-rrw').textContent = '+$' + Math.round(usd.tp).toLocaleString('en-US'); q('#tp-rrb').style.width = (usd.sl / (usd.sl + usd.tp || 1) * 100).toFixed(1) + '%'; q('#tp-rrt').innerHTML = `Risk / reward <b>1 : ${(tks.tp / (tks.sl || 1)).toFixed(2)}</b>`; }
+    const tt = totals(), notional = r ? r * qty * sp.pv : 0;
+    q('#tp-info').innerHTML = `<span>Trade value</span><b>${notional ? money(notional) : '—'}</b><span>${sp.fut ? 'One point / one tick' : 'Tick'}</span><b>${sp.fut ? `$${sp.pv} / $${(sp.pv * sp.tick).toFixed(2)}` : sp.tick}</b><span>Account equity</span><b>${money(tt.eq)}</b>`;
+    PC.redraw();
+    const sb = q('#tp-submit'); sb.className = T.side;
+    sb.innerHTML = `${T.side === 'buy' ? 'Buy' : 'Sell'} ${qty} ${sym}<small>${T.type === 'market' ? 'at market' : `${T.type} at ${f2(price, d)}`}${T.slOn && r != null ? ` · stop ${f2(lev('sl'), d)}` : ''}${T.tpOn && r != null ? ` · target ${f2(lev('tp'), d)}` : ''}</small>`;
     const p = A.pos[sym];
-    q('#tp-pos').innerHTML = p ? (() => { const u = unreal(sym); return `<div class="tk-pl ${u >= 0 ? 'pos' : 'neg'}"><b>${p.qty > 0 ? 'LONG' : 'SHORT'} ${Math.abs(p.qty)}</b> @ ${f2(p.avg, d)} <b class="pl">${u >= 0 ? '+' : ''}${money(u)}</b></div>
-      <div class="tk-act"><button data-a="flat">Flatten</button><button data-a="rev">Reverse</button></div>`; })() : `<span class="dim">${sym} · no position</span>`;
+    q('#tp-pos').innerHTML = p ? (() => { const u = unreal(sym); return `<div class="od-pos"><div><span class="${p.qty > 0 ? 'up' : 'down'}">${p.qty > 0 ? 'Long' : 'Short'} ${Math.abs(p.qty)}</span><small>from ${f2(p.avg, d)}</small></div><b class="${u >= 0 ? 'up' : 'down'}">${u >= 0 ? '+' : ''}${money(u)}</b><button type="button" data-a="flat">Close</button><button type="button" data-a="rev">Reverse</button></div>`; })() : '';
     panel.querySelectorAll('#tp-pos [data-a]').forEach(b => b.onclick = () => b.dataset.a === 'flat' ? flatten(sym) : reverse(sym));
     const pos = Object.entries(A.pos); q('#tp-npos').textContent = pos.length ? `(${pos.length})` : '';
-    if (T.tab === 'pos') q('#tp-plist').innerHTML = `<div class="tp-acct"><span>Equity</span><b class="${tt.eq >= A.start ? 'up' : 'down'}">${money(tt.eq)}</b><span>Unrealized</span><b class="${tt.unreal >= 0 ? 'up' : 'down'}">${money(tt.unreal)}</b><span>Realized</span><b class="${A.realized >= 0 ? 'up' : 'down'}">${money(A.realized)}</b></div>` +
-      (pos.length ? pos.map(([s, p]) => { const u = unreal(s); return `<div class="tp-prow ${u >= 0 ? 'pos' : 'neg'}"><a data-open="${s}">${s}</a><span>${p.qty > 0 ? 'LONG' : 'SHORT'} ${Math.abs(p.qty)} @ ${f2(p.avg, dp(s))}</span><b>${u >= 0 ? '+' : ''}${money(u)}</b><button data-flat="${s}">✕</button></div>`; }).join('') : '<p class="dim">No open positions.</p>') +
-      `<p><button id="tp-acctbtn" class="mini">Open the full account (PAPER tab)</button></p>`;
+    if (T.tab === 'pos') q('#tp-plist').innerHTML = `<div class="od-info"><span>Equity</span><b>${money(tt.eq)}</b><span>Open P&amp;L</span><b class="${tt.unreal >= 0 ? 'up' : 'down'}">${money(tt.unreal)}</b><span>Realized</span><b class="${A.realized >= 0 ? 'up' : 'down'}">${money(A.realized)}</b></div>` +
+      (pos.length ? pos.map(([s, p]) => { const u = unreal(s); return `<div class="od-pos"><div><a data-open="${s}">${s}</a><small>${p.qty > 0 ? 'Long' : 'Short'} ${Math.abs(p.qty)} from ${f2(p.avg, dp(s))}</small></div><b class="${u >= 0 ? 'up' : 'down'}">${u >= 0 ? '+' : ''}${money(u)}</b><button type="button" data-flat="${s}">Close</button></div>`; }).join('') : '<p class="od-note">No open positions.</p>') +
+      `<button type="button" id="tp-acctbtn" class="od-wide">Open the full account</button>`;
     panel.querySelectorAll('#tp-plist [data-flat]').forEach(b => b.onclick = () => flatten(b.dataset.flat));
     panel.querySelectorAll('#tp-plist [data-open]').forEach(a => a.onclick = () => setSymbol(a.dataset.open));
-    const ab = q('#tp-acctbtn'); if (ab) ab.onclick = () => { document.body.classList.remove('bcol'); openTab('paper'); };
+    const ab = q('#tp-acctbtn'); if (ab) ab.onclick = () => { document.body.classList.remove('bcol'); WS.showTabs(); openTab('paper'); };
   }
   function updAcct() { const tt = totals(), el = document.querySelector('#tk-acct'); if (el) el.innerHTML = `<b class="${tt.eq >= A.start ? 'up' : 'down'}">${money(tt.eq)}</b>`; }
   function renderTicket() { updAcct(); if (isOpen() && !T.editing) renderPanel(false); }
@@ -269,26 +286,33 @@ const PAPER = (() => {
   function render() { renderTicket(); if (S.tab === 'paper') renderTab(); PC.redraw(); }
 
   // ---------------------------------------------------------------- chart integration
+  function exitLine(id, k, price, entry, qty, sym, more) {   // a stop or target line; the money and ticks follow while you drag it
+    const sp = spec(sym), live = v => { const u = (v - entry) * qty * sp.pv; return { text: `${u >= 0 ? '+' : '−'}$${Math.abs(Math.round(u)).toLocaleString('en-US')}`, sub: `${Math.round(Math.abs(v - entry) / sp.tick)} ticks` }; };
+    return Object.assign({ id, kind: 'order', price, draggable: true, color: k === 'tp' ? '#22c55e' : '#ef4444', tag: k === 'tp' ? 'Take profit' : 'Stop loss', live }, live(price), more);
+  }
   function chartLines(sym) {
     const out = [], d = dp(sym), p = A.pos[sym];
     const c = cfg();
     if (p && c.showPositions) {
       const u = unreal(sym), px = PX[sym], pts = px != null ? (px - p.avg) * Math.sign(p.qty) : 0;
       const pl = c.plMode === 'pts' ? `${pts >= 0 ? '+' : ''}${f2(pts, d)} pts` : c.plMode === 'pct' ? `${pts >= 0 ? '+' : ''}${(pts / p.avg * 100).toFixed(2)}%` : (u >= 0 ? '+' : '') + money(u);
-      out.push({ id: 'pos', kind: 'position', price: p.avg, color: p.qty > 0 ? '#3b82f6' : '#a855f7', labelColor: u > 0 ? '#16a34a' : u < 0 ? '#dc2626' : '#64748b', labelText: '#fff',
-        label: `${p.qty > 0 ? 'LONG' : 'SHORT'} ${Math.abs(p.qty)} @ ${f2(p.avg, d)} · ${pl}`, cancel: true });
+      out.push({ id: 'pos', kind: 'position', price: p.avg, color: u > 0 ? '#22c55e' : u < 0 ? '#ef4444' : '#a3a3a3',
+        tag: `${p.qty > 0 ? 'Long' : 'Short'} ${Math.abs(p.qty)}`, text: pl, sub: 'from ' + f2(p.avg, d), cancel: true });
     }
-    if (isOpen() && T.tab === 'order' && T.type !== 'market' && sym === S.sym && T.price) {   // entry / take profit / stop loss preview: drag them
-      const sg = T.side === 'buy' ? 1 : -1, sp = spec(sym), q = getQty(), mny = v => '$' + Math.round(v).toLocaleString('en-US');
-      out.push({ id: 'pv-e', kind: 'order', price: T.price, draggable: true, color: T.side === 'buy' ? '#38bdf8' : '#fb923c', label: `${T.side.toUpperCase()} ${T.type === 'stop' ? 'STP' : 'LMT'} ${q} @ ${f2(T.price, d)}  (drag)` });
-      if (T.tpOn && T.tp) out.push({ id: 'pv-tp', kind: 'order', price: T.tp, draggable: true, color: '#22c55e', label: `TAKE PROFIT +${mny(Math.abs(T.tp - T.price) * sp.pv * q)}  (drag)` });
-      if (T.slOn && T.sl) out.push({ id: 'pv-sl', kind: 'order', price: T.sl, draggable: true, color: '#ef4444', label: `STOP LOSS −${mny(Math.abs(T.price - T.sl) * sp.pv * q)}  (drag)` });
+    if (isOpen() && T.tab === 'order' && !T.sent && sym === S.sym && ref() != null) {   // entry / take profit / stop loss preview: drag them
+      const r = ref(), sp = spec(sym), q = getQty(), mk = T.type === 'market', zone = { id: 'pv-e', p: r };
+      if (!mk) out.push({ id: 'pv-e', kind: 'order', price: r, draggable: true, color: '#f2f2f2', tag: `${T.side === 'buy' ? 'Buy' : 'Sell'} ${T.type}`, text: `${q} ${sp.fut ? (q > 1 ? 'contracts' : 'contract') : (q > 1 ? 'shares' : 'share')}` });
+      if (T.tpOn) out.push(exitLine('pv-tp', 'tp', lev('tp'), r, sgn() * q, sym, { follow: 'pv-e', zone, cancel: true }));
+      if (T.slOn) out.push(exitLine('pv-sl', 'sl', lev('sl'), r, sgn() * q, sym, { follow: 'pv-e', zone, cancel: true }));
     }
-    if (c.showOrders) for (const o of A.orders.filter(o => o.sym === sym && o.price)) out.push({
-      id: o.id, kind: 'order', price: o.price, draggable: true, cancel: true,
-      color: o.tag === 'TP' ? '#22c55e' : o.tag === 'SL' ? '#ef4444' : o.side === 'buy' ? '#38bdf8' : '#fb923c',
-      label: `${o.tag ? o.tag + ' · ' : ''}${o.side.toUpperCase()} ${o.type === 'stop' ? 'STP' : 'LMT'} ${o.qty} @ ${f2(o.price, d)}`,
-    });
+    if (c.showOrders) for (const o of A.orders.filter(o => o.sym === sym && o.price)) {
+      const ent = p ? p.avg : o.price, dir = o.side === 'buy' ? 1 : -1;
+      if (o.tag === 'TP' || o.tag === 'SL') out.push(exitLine(o.id, o.tag.toLowerCase(), o.price, ent, -dir * o.qty, sym, { cancel: true }));
+      else {
+        out.push({ id: o.id, kind: 'order', price: o.price, draggable: true, cancel: true, color: '#f2f2f2', tag: `${o.side === 'buy' ? 'Buy' : 'Sell'} ${o.type}`, text: String(o.qty), sub: 'waiting' });
+        for (const k of ['tp', 'sl']) if (o[k]) out.push(exitLine(o.id + ':' + k, k, o[k], o.price, dir * o.qty, sym, { cancel: true, follow: o.id }));
+      }
+    }
     if (PV && PV.sym === sym && PV.lines) for (const l of PV.lines) out.push(l);
     return out;
   }
@@ -309,6 +333,7 @@ const PAPER = (() => {
   }
   function lineMenu(id) {
     if (id === 'pos') { const s = S.sym; return [{ header: 'Position' }, { label: 'Flatten (close at market)', icon: IC('flatten'), cls: 'acc', action: () => flatten(s) }, { label: 'Reverse', icon: IC('flip'), action: () => reverse(s) }]; }
+    if (typeof id === 'string') return [{ header: 'Drag the line to move it' }];
     const o = A.orders.find(x => x.id === id); if (!o) return [{ header: 'order gone' }];
     return [{ header: `Order #${o.id} · ${o.side.toUpperCase()} ${o.type.toUpperCase()} ${o.qty}` }, { label: 'Drag the line to move the price', icon: IC('arrowsV'), disabled: true },
       { label: 'Change price…', icon: IC('pencil'), action: () => { UI.ask('New price:', o.price).then(t => { const v = parseFloat(t); if (isFinite(v)) modify(o.id, v); }); } },
@@ -319,7 +344,7 @@ const PAPER = (() => {
     let last = '', n = 0;
     setInterval(() => {
       const host = document.getElementById('mc'); if (!host || !host.querySelector('iframe')) { last = ''; return; }
-      const ls = isOpen() && T.tab === 'order' ? chartLines(S.sym).filter(l => String(l.id).startsWith('pv-')).map(l => Object.assign({}, l, { draggable: false, label: String(l.label).replace('  (drag)', '') })) : [];
+      const ls = isOpen() && T.tab === 'order' ? chartLines(S.sym).filter(l => String(l.id).startsWith('pv-')).map(l => Object.assign({}, l, { draggable: false, cancel: false, live: undefined })) : [];
       const j = JSON.stringify({ sym: S.sym, ls }); if (j === last && ++n % 6) return; last = j;
       host.querySelectorAll('iframe').forEach(f => { try { f.contentWindow.postMessage({ rodPv: { sym: S.sym, lines: ls } }, location.origin); } catch (x) { } });
     }, 300);
@@ -331,9 +356,13 @@ const PAPER = (() => {
       marks: sym => A.fills.filter(f => f.sym === sym).map(f => ({ t: f.t, p: f.price, side: f.side, qty: f.qty })),
       onDrag: (id, price) => {
         if (id === 'pos') return;
-        if (typeof id === 'string' && id.startsWith('pv-')) { const v = roundTick(price, S.sym); if (id === 'pv-e') { const dt = v - T.price; T.price = v; if (T.tp) T.tp = roundTick(T.tp + dt, S.sym); if (T.sl) T.sl = roundTick(T.sl + dt, S.sym); } else if (id === 'pv-tp') { T.tp = v; T.tpOn = true; } else { T.sl = v; T.slOn = true; } renderPanel(true); PC.redraw(); return; }
+        if (typeof id === 'string' && id.startsWith('pv-')) { const v = roundTick(price, S.sym); if (id === 'pv-e') moveEntry(v); else setLev(id.slice(3), v); renderPanel(true); PC.redraw(); return; }
+        if (typeof id === 'string' && id.includes(':')) { const [n, k] = id.split(':'), o = A.orders.find(x => x.id === +n); if (!o) return; const v = roundTick(price, o.sym), up = (k === 'tp') === (o.side === 'buy');
+          if (up ? v <= o.price : v >= o.price) { UI.toast(`The ${k === 'tp' ? 'take profit' : 'stop loss'} must be ${up ? 'above' : 'below'} the entry`, 'err'); return; } o[k] = v; save(); render(); return; }
         modify(id, price); },
       onCancel: id => {
+        if (id === 'pv-tp' || id === 'pv-sl') { T[id.slice(3) + 'On'] = false; T.exSet = true; saveTk(); renderPanel(true); return; }
+        if (typeof id === 'string' && id.includes(':')) { const [n, k] = id.split(':'), o = A.orders.find(x => x.id === +n); if (o) { o[k] = null; save(); render(); UI.toast(`${k === 'tp' ? 'Take profit' : 'Stop loss'} removed from order #${n}`, 'info'); } return; }
         const act = () => { if (id === 'pos') flatten(S.sym); else cancel(id); };
         if (cfg().confirmX === false) return act();
         const sym = S.sym, d = dp(sym);

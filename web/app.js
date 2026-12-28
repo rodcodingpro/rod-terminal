@@ -513,7 +513,7 @@ function toggleBottom(force) {
 $('#bcol').onclick = () => toggleBottom();
 $('#btn-trade').onclick = e => PAPER.acctMenu(e.currentTarget);
 $$('[data-open-trade]').forEach(b => b.onclick = () => PAPER.openPanel(b.dataset.openTrade || undefined));
-window.addEventListener('keydown', e => { if (/INPUT|SELECT|TEXTAREA/.test(document.activeElement?.tagName)) return; if (e.altKey && (e.key === 'b' || e.key === 'B')) { e.preventDefault(); toggleBottom(); } if (e.shiftKey && (e.key === 'T')) { e.preventDefault(); PAPER.togglePanel(); } });
+window.addEventListener('keydown', e => { if (/INPUT|SELECT|TEXTAREA/.test(document.activeElement?.tagName)) return; if (e.altKey && (e.key === 'b' || e.key === 'B')) { e.preventDefault(); if (WS.tabsHidden()) WS.showTabs(); else toggleBottom(); } if (e.shiftKey && (e.key === 'T')) { e.preventDefault(); PAPER.togglePanel(); } });
 window.addEventListener('resize', () => { clearTimeout(window._rz); window._rz = setTimeout(() => { chart(); if (S.tab !== 'news') openTab(S.tab); }, 200); });
 
 function chartFull() {
@@ -543,7 +543,7 @@ window.addEventListener('keydown', e => { if (e.key === 'Escape' && document.bod
   PC.init($('#c-main'), $('#draw-bar'), $('#ind-panel'));
   PAPER.init(); TABS.paper = async () => PAPER.renderTab();
   setInterval(() => { const t = PAPER.totals(), a = PAPER.account; $('#paper-badge').innerHTML = `<span class="pb-ic">${IC('briefcase',13)}</span> <b class="${t.eq >= a.start ? 'up' : 'down'}">$${t.eq.toLocaleString('en-US', { maximumFractionDigits: 0 })}</b> <span class="${t.unreal >= 0 ? 'up' : 'down'}">${t.unreal >= 0 ? '+' : ''}${t.unreal.toFixed(0)}</span>`; }, 1000);
-  $('#paper-badge').onclick = () => openTab('paper');
+  $('#paper-badge').onclick = () => { WS.showTabs(); openTab('paper'); };
   clocks(); setInterval(clocks, 1000);
   SP(40); status(); setInterval(status, 5000); SP(65);
   watch(); setInterval(watch, 4000); SP(90);
