@@ -1305,3 +1305,7 @@ body.trade-open #toasts{right:356px!important}
 #tabs #tab-hide{display:none;padding:6px 8px;color:#a3a3a3;order:99}body.mk-page:not(.theater) #tabs #tab-hide{display:inline-flex}#tabs #tab-hide:hover{color:#fff}
 body.mk-bare.mk-bare.mk-bare.mk-bare.mk-bare.mk-bare:not(.maxi):not(.theater) #grid{grid-template-rows:minmax(0,1fr) 0!important;row-gap:0!important}
 body.mk-bare:not(.maxi):not(.theater) #p-bottom{display:none!important}
+/* Settings > Quick keys */
+.qk{min-width:44px;height:32px;padding:0 12px;border-radius:8px;border:1px solid #3a3a3a;border-bottom-width:2px;background:#141414;color:#fff;font:600 13px var(--mono);cursor:pointer}
+.qk:hover{border-color:#777}.qk.none{color:#a3a3a3;font:500 12px var(--ui)}.qk.wait{border-color:#fff;background:#fff;color:#000;font:600 12px var(--ui)}
+.qk-off{opacity:.45;pointer-events:none}#qk-msg{margin:0}#qk-msg:not(:empty){position:sticky;top:0;z-index:3;margin:8px 0;padding:9px 12px;border:1px solid #3a3a3a;border-radius:8px;background:#1a1a1a;color:#fff}.qk-foot{margin:14px 0 4px}

@@ -200,6 +200,8 @@ const SETTINGS = (() => {
     fpTick: 1, fpImb: 300, fpNums: true, fpPOC: true, fpDelta: true, fpSecs: 60, hmContrast: 1, hmSecs: 300, hmDepth: 40, hmMap: 'yor', hmTrades: true,
     // drawings
     drawColor: '#f59e0b', drawWidth: 1.5, keepTool: false, hoverHighlight: true,
+    // quick keys (keys = only the ones the user changed)
+    keysOn: true, keys: {},
   };
   const load = () => { try { return JSON.parse(localStorage.getItem('rod.settings') || '{}'); } catch (e) { return {}; } };
   let S = Object.assign({}, DEF, load());
@@ -234,7 +236,7 @@ const SETTINGS = (() => {
   const GROUPS = [
     ['You', [['account', 'Your account', 'Your photo, name and password.']]],
     ['Chart', [['symbol', 'Symbol', 'Chart type, candle colours and time zone.'], ['status', 'Status line', 'What you see in the top-left corner of the chart.'], ['scales', 'Scales & lines', 'Price labels and lines on the right side of the chart.'], ['canvas', 'Canvas', 'Chart background, grid, crosshair and margins.'], ['draw', 'Drawings', 'How new lines and shapes look and behave.']]],
-    ['App', [['look', 'Appearance', 'Colours and text size of the whole app.'], ['workspace', 'Workspace', 'What opens first and what is shown on screen.'], ['sounds', 'Alerts & sounds', 'Sounds for orders and alerts, and pop-up time.']]],
+    ['App', [['look', 'Appearance', 'Colours and text size of the whole app.'], ['workspace', 'Workspace', 'What opens first and what is shown on screen.'], ['keys', 'Quick keys', 'One key opens a page, a tab or a tool. Click a key to change it.'], ['sounds', 'Alerts & sounds', 'Sounds for orders and alerts, and pop-up time.']]],
     ['Trading', [['trade', 'Trading', 'Paper account costs, order defaults and what shows on the chart.'], ['signals', 'Insights & gamma', 'Volatility limits, position size and gamma levels.'], ['flow', 'Footprint & heatmap', 'How the order-flow charts are drawn.']]],
     ['More', [['world', 'World page', 'The globe, news tour, planes and ships.'], ['about', 'About', 'Data sources, backup and reset.']]],
   ];
@@ -296,6 +298,7 @@ const SETTINGS = (() => {
         h('Events') + sndRow('fillBuy', 'Buy order filled') + sndRow('fillSell', 'Sell order filled') + sndRow('profit', 'Position closed in profit') + sndRow('loss', 'Position closed at a loss') +
         sndRow('order', 'Order placed') + sndRow('cancel', 'Order cancelled') + sndRow('alert', 'Price alert') + sndRow('error', 'Error') + sndRow('button', 'Button clicks') +
         h('Notifications') + row('Pop-up duration', num('toastSecs', 'seconds'));
+      case 'keys': return row(chk('keysOn', 'Use quick keys'), '') + '<p class="dim" id="qk-msg" role="status"></p><div id="qk"></div>';
       case 'draw': return h('New drawings') + row('Default colour & width', col('drawColor') + sel('drawWidth', [[1, '1px'], [1.5, '1.5px'], [2, '2px'], [3, '3px']])) +
         row(chk('keepTool', 'Keep the drawing tool selected after drawing'), '') + row(chk('hoverHighlight', 'Highlight a drawing when the mouse is over it'), '') +
         `<p class="dim">Click a drawing to select it, drag its body to move it, drag the square handles to edit it, right-click for colour, width, style, lock, clone and delete. Delete key removes the selected drawing.</p>`;
@@ -333,7 +336,7 @@ const SETTINGS = (() => {
       // every heading gets one card with its rows
       main.querySelectorAll(':scope > .sh2').forEach(hd => { const c = document.createElement('div'); c.className = 'scard'; let n = hd.nextElementSibling; while (n && !n.matches('.sh2')) { const nx = n.nextElementSibling; c.appendChild(n); n = nx; } hd.after(c); });
       wrap.querySelector('#tpl').style.visibility = id === 'account' || id === 'about' ? 'hidden' : '';   // templates do not touch the account
-      bind(main); if (id === 'account') AUTH.renderAccount(main.querySelector('#acct'));
+      bind(main); if (id === 'account') AUTH.renderAccount(main.querySelector('#acct')); if (window.KEYS) { KEYS.cancel(); if (id === 'keys') KEYS.render(main.querySelector('#qk')); }
       main.scrollTop = y;
     }
     function bind(main) {
@@ -346,7 +349,7 @@ const SETTINGS = (() => {
           if (k === 'chartBgC') { S.custom.chartBg = v; save(); apply(); } else { S[k] = v; save(); apply(); }
           if (el.type === 'color') el.parentElement.style.setProperty('--c', v);
           if (k === 'volume') main.querySelector('.vol').textContent = v + '%';
-          if (k === 'bgType' || k === 'wickSame' || k === 'borders') show(cur);
+          if (k === 'bgType' || k === 'wickSame' || k === 'borders' || k === 'keysOn') show(cur);
         });
       });
       const bgc = main.querySelector('[data-k="chartBgC"]'); if (bgc) { bgc.value = tv().chartBg; bgc.parentElement.style.setProperty('--c', tv().chartBg); }
