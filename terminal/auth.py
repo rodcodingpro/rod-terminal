@@ -6,6 +6,7 @@ mail.json (see README). Without it the code is shown on screen ("dev mode") so y
 """
 from __future__ import annotations
 
+import base64
 import hashlib
 import hmac
 import json
@@ -22,6 +23,10 @@ from pathlib import Path
 
 CODE_TTL = 15 * 60
 SESSION_TTL = 30 * 24 * 3600
+# Google sign-in: the app's public client ID (not a secret). mail.json or ROD_GOOGLE_CLIENT_ID can override it.
+GOOGLE_CLIENT_ID = ""
+GOOGLE_PORT = 8765          # the address registered at Google is http://127.0.0.1:8765/google
+GOOGLE_TTL = 5 * 60
 EMAIL_RE = re.compile(r"^[^@\s]{1,64}@[^@\s]+\.[^@\s]{2,}$")
 
 
@@ -41,6 +46,7 @@ class Auth:
         self.path = str(path or (data_dir() / "rod.db"))
         self.lock = threading.Lock()
         self.fails: dict[str, list[float]] = {}
+        self.flows: dict[str, dict] = {}          # Google sign-ins waiting for the browser
         self.mail_cfg = mail_cfg
         db = self._db()
         db.executescript("""
@@ -265,31 +271,72 @@ class Auth:
                 cfg = json.loads(f.read_text(encoding="utf-8"))
             except Exception:
                 cfg = {}
-        return os.environ.get("ROD_GOOGLE_CLIENT_ID") or cfg.get("google_client_id") or None
+        return os.environ.get("ROD_GOOGLE_CLIENT_ID") or cfg.get("google_client_id") or GOOGLE_CLIENT_ID or None
 
-    def google(self, credential):
+    def google_start(self, port):
+        """Opens Google in the normal browser. Returns the ticket that the app uses to ask if it is finished."""
+        import urllib.parse, webbrowser
         cid = self.google_client_id()
         if not cid:
-            raise AuthError("Google sign-in is not set up yet (see README).")
-        import urllib.parse, urllib.request
-        try:
-            url = "https://oauth2.googleapis.com/tokeninfo?id_token=" + urllib.parse.quote(credential or "")
-            info = json.loads(urllib.request.urlopen(url, timeout=10).read())
-        except Exception:
-            raise AuthError("Google did not accept the sign-in. Try again.")
-        if info.get("aud") != cid or str(info.get("email_verified")) != "true" or not info.get("email"):
-            raise AuthError("Google sign-in could not be checked.")
-        email = info["email"].lower()
+            raise AuthError("Google sign-in is not ready yet. Use your e-mail for now.")
+        if port != GOOGLE_PORT:
+            raise AuthError("Close every Rod Terminal window, open the app again and try Google once more.")
+        now, ticket = time.time(), secrets.token_urlsafe(24)
+        f = {"state": secrets.token_urlsafe(24), "nonce": secrets.token_urlsafe(24), "expires": now + GOOGLE_TTL, "email": None}
+        with self.lock:
+            self.flows = {k: v for k, v in self.flows.items() if v["expires"] > now}
+            self.flows[ticket] = f
+        url = "https://accounts.google.com/o/oauth2/v2/auth?" + urllib.parse.urlencode({
+            "client_id": cid, "redirect_uri": f"http://127.0.0.1:{GOOGLE_PORT}/google", "response_type": "id_token",
+            "scope": "openid email profile", "state": f["state"], "nonce": f["nonce"], "prompt": "select_account"})
+        if not webbrowser.open(url):
+            raise AuthError("Could not open your browser.")
+        return {"ok": True, "ticket": ticket}
+
+    def google_finish(self, state, credential):
+        """Called by the page that Google sends the browser back to."""
+        now = time.time()
+        with self.lock:
+            f = next((v for v in self.flows.values() if v["expires"] > now and hmac.compare_digest(v["state"], str(state or ""))), None)
+        if not f or f["email"]:
+            raise AuthError("This sign-in is too old. Go back to Rod Terminal and try again.")
+        info = self._google_info(credential, f["nonce"])
+        f["name"], f["email"] = (info.get("name") or "")[:60], info["email"].lower()
+        return {"ok": True}
+
+    def google_poll(self, ticket):
+        with self.lock:
+            f = self.flows.get(str(ticket or ""))
+            if f and (f["email"] or f["expires"] <= time.time()):
+                self.flows.pop(ticket)
+        if not f or f["expires"] <= time.time():
+            raise AuthError("Google sign-in took too long. Try again.")
+        if not f["email"]:
+            return {"ok": True, "waiting": True}
+        email = f["email"]
         with self.lock:
             db = self._db()
-            row = db.execute("SELECT 1 FROM users WHERE email=?", (email,)).fetchone()
-            if row:
+            if db.execute("SELECT 1 FROM users WHERE email=?", (email,)).fetchone():
                 db.execute("UPDATE users SET verified=1 WHERE email=?", (email,))
             else:
                 db.execute("INSERT INTO users(email, salt, pw, verified, created, name, provider) VALUES(?,?,?,1,?,?, 'google')",
-                           (email, "00", "", time.time(), (info.get("name") or "")[:60]))
+                           (email, "00", "", time.time(), f["name"]))
             db.commit(); db.close()
         return {"ok": True, "email": email, "_token": self._session(email)}
+
+    def _google_info(self, credential, nonce):
+        import urllib.parse, urllib.request
+        try:
+            url = "https://oauth2.googleapis.com/tokeninfo?id_token=" + urllib.parse.quote(credential or "")
+            info = json.loads(urllib.request.urlopen(url, timeout=10).read())       # Google checks the signature and the date
+            part = credential.split(".")[1]
+            got = json.loads(base64.urlsafe_b64decode(part + "=" * (-len(part) % 4))).get("nonce")
+        except Exception:
+            raise AuthError("Google did not accept the sign-in. Try again.")
+        if (info.get("aud") != self.google_client_id() or str(info.get("email_verified")) != "true" or not info.get("email")
+                or not hmac.compare_digest(str(got or ""), nonce)):
+            raise AuthError("Google sign-in could not be checked.")
+        return info
 
     def logout(self, token):
         if token:

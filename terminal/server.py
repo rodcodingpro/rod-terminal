@@ -553,6 +553,9 @@ def make_handler(api: API, auth=None, store=None):
             if auth is None or not u.path.startswith("/api/auth/"):
                 return self._send(404, b'{"error":"unknown endpoint"}')
             act = u.path[10:]
+            org = self.headers.get("Origin")
+            if act.startswith("google") and org and urlparse(org).netloc != self.headers.get("Host"):
+                return self._send(403, b'{"error":"wrong origin"}')       # only our own pages may use the Google sign-in
             try:
                 n = min(int(self.headers.get("Content-Length", 0)), 600_000 if act == "profile" else 10_000)
                 b = json.loads(self.rfile.read(n) or b"{}")
@@ -565,7 +568,9 @@ def make_handler(api: API, auth=None, store=None):
                       "login": lambda: auth.login(b.get("email"), b.get("password")),
                       "forgot": lambda: auth.forgot(b.get("email")),
                       "reset": lambda: auth.reset(b.get("email"), b.get("code"), b.get("password")),
-                      "google": lambda: auth.google(b.get("credential")),
+                      "google_start": lambda: auth.google_start(self.server.server_port),
+                      "google_finish": lambda: auth.google_finish(b.get("state"), b.get("credential")),
+                      "google_poll": lambda: auth.google_poll(b.get("ticket")),
                       "profile": lambda: auth.update_profile(self._token(), b.get("name"), b.get("phone"), b.get("avatar")),
                       "password": lambda: auth.change_password(self._token(), b.get("current"), b.get("new"))}.get(act)
                 if fn is None:
@@ -606,6 +611,8 @@ def make_handler(api: API, auth=None, store=None):
                     except Exception:
                         where = ""
                     return self._send(500, json.dumps({"error": f"{type(e).__name__}: {e}{where}"}).encode())
+            if auth is not None and u.path == "/google":
+                return self._send(200, (WEB / "google.html").read_bytes(), "text/html; charset=utf-8")
             path = (WEB / (u.path.lstrip("/") or "index.html")).resolve()
             if WEB not in path.parents and path != WEB / "index.html" or not path.is_file():
                 return self._send(404, b"not found", "text/plain")
