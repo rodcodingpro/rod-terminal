@@ -525,12 +525,13 @@ const FX = (() => {
   function pushLevels(d, rg) {
     if (rg === undefined) { const c = cache.rg && cache.rg[S.sym]; rg = c ? c.d : null; }
     const rl = rangeLevels(rg);
+    PC.setGamma({ sym: S.sym, list: d && d.ok ? d.levels.map(l => ({ price: l.price, label: l.name, kind: l.kind })) : [], note: 'no option data right now' });   // for the Gamma levels indicator
     if (!d || !d.ok) { PC.setLevels(rl); return; }
     const minor = SETTINGS.get().gmMinor !== false;
     PC.setLevels(d.levels.filter(l => minor || !['pos', 'neg'].includes(l.kind)).map(l => ({ price: l.price, label: l.name, kind: l.kind })).concat(rl));
   }
   async function refreshLevels() {
-    const sym = S.sym; if (!GAMMA_SYMS.has(sym)) { PC.setLevels([]); return; }
+    const sym = S.sym; if (!GAMMA_SYMS.has(sym)) { PC.setLevels([]); PC.setGamma({ sym, list: [], note: 'not available for ' + sym }); return; }
     let gd = null, rg = null;
     try { gd = await getGamma(sym); } catch (e) { }
     if (sym === S.sym) pushLevels(gd);                    // draw the gamma walls at once (do not wait for the slower range forecast)

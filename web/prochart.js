@@ -47,6 +47,7 @@ const PC = (() => {
     kc: { g: 'Bands', label: 'Keltner Channel', info: 'EMA ± ATR', p: { len: 20, mult: 2 }, color: '#06b6d4' },
     dc: { g: 'Bands', label: 'Donchian Channel', info: 'Highest high / lowest low', p: { len: 20 }, color: '#22c55e' },
     env: { g: 'Bands', label: 'Envelope', info: 'SMA ± a fixed percent', p: { len: 20, pct: 1 }, color: '#eab308' },
+    gex: { g: 'Levels', label: 'Gamma levels', info: 'Call wall, put wall, flip and magnet from the options', p: {}, color: '#a855f7', s: { pos: { off: true }, neg: { off: true } } },
     vol: { g: 'Volume', label: 'Volume', info: 'Volume bars', p: {}, color: '#64748b' },
     obv: { g: 'Volume', label: 'OBV (on-balance volume)', info: 'Running volume total, up days minus down days', pane: true, p: {}, color: '#3b82f6' },
     mfi: { g: 'Volume', label: 'MFI (money flow)', info: 'Volume-weighted RSI, 0 to 100', pane: true, p: { len: 14 }, color: '#14b8a6' },
@@ -126,6 +127,7 @@ const PC = (() => {
         out.fills.push({ up: u, dn: l, color: col + '12' }); L(u); L(l); L(mid, col, { dash: [4, 3] });
         out.label = `LinReg ${p.len} · slope ${fmt(b, 2)}/bar`; break;
       }
+      case 'gex': out.label = 'Gamma levels'; break;
       case 'vol': out.label = 'Vol'; out.volume = true; break;
       case 'rsi': L(rsiCalc(c, p.len)); out.range = [0, 100]; out.hlines = [30, 70]; out.label = `RSI ${p.len}`; break;
       case 'macd': { const m = sub(ema(c, p.fast), ema(c, p.slow)), s = ema(m, p.sig), hst = sub(m, s);
@@ -184,6 +186,7 @@ const PC = (() => {
     ribbon: [8, 13, 21, 34, 55, 89].map(n => ['e' + n, 'EMA ' + n]), ichi: [['sa', 'Cloud line A'], ['sb', 'Cloud line B'], ['tk', 'Tenkan line'], ['kj', 'Kijun line']],
   };
   const VNAMES = { main: 'VWAP line', b1: 'Band 1 (upper and lower)', b2: 'Band 2 (upper and lower)' };
+  const GNAMES = { resistance: 'Call wall', support: 'Put wall', flip: 'Gamma flip', magnet: 'Magnet', pos: 'Positive gamma strikes', neg: 'Negative gamma strikes' };
   const UPDN = [['#22c55e', 'Above 0, rising'], ['#15803d', 'Above 0, falling'], ['#ef4444', 'Below 0, falling'], ['#b91c1c', 'Below 0, rising']];
   const HNAMES = { macd: UPDN, ao: UPDN, z: [['#ef4444', 'Above +2'], ['#22c55e', 'Below -2'], ['rgba(245,158,11,.55)', 'In between']], cmf: [['#22c55e', 'Above 0'], ['#ef4444', 'Below 0']],
     dist: [['rgba(34,197,94,.7)', 'Above 0'], ['rgba(239,68,68,.7)', 'Below 0']], vol: [['#22c55e', 'Up bars'], ['#ef4444', 'Down bars']] };
@@ -208,7 +211,7 @@ const PC = (() => {
   const st = {
     cv: null, d: null, meta: {}, inds: (() => { const v = LS.get('qt.inds', null); return !v || JSON.stringify(v) === OLD_DEFAULT_INDS ? JSON.parse(JSON.stringify(DEFAULT_INDS)) : v; })(), views: {}, view: null,
     tool: 'cursor', drawings: [], sel: null, creating: null, measure: null, magnet: LS.get('qt.magnet', false),
-    levels: [], showLevels: LS.get('qt.levels2', false), locked: false, hidden: false, legendMin: LS.get('qt.legendMin', false), mouse: null, drag: null, g: null, raf: 0, comp: [],
+    levels: [], gex: null, showLevels: LS.get('qt.levels2', false), locked: false, hidden: false, legendMin: LS.get('qt.legendMin', false), mouse: null, drag: null, g: null, raf: 0, comp: [],
   };
   const RP = st.rp = { on: false, picking: false, full: null, cut: 0, playing: false, speed: 1, timer: 0, key: '' };
   const saveInds = () => LS.set('qt.inds', st.inds);
@@ -257,7 +260,7 @@ const PC = (() => {
       for (let i = i0; i <= i1; i++) { if (d.l[i] < lo) lo = d.l[i]; if (d.h[i] > hi) hi = d.h[i]; }
       for (const x of st.comp) if (!KINDS[x.ind.kind].pane && !x.ind.hidden) for (const l of x.out.lines) for (let i = i0; i <= i1; i++) { const y = l.data[i]; if (y != null) { if (y < lo) lo = y; if (y > hi) hi = y; } }
       if (!isFinite(lo)) { lo = Math.min(...d.l); hi = Math.max(...d.h); }
-      if (st.showLevels && st.levels.length && isFinite(lo)) { const px = d.c[i1]; if (px > 0) for (const lv of st.levels) { const p = lv.price; if (p > 0 && Math.abs(p / px - 1) < .006) { if (p < lo) lo = p; if (p > hi) hi = p; } } }   // keep the gamma walls that are close to price in view
+      if (isFinite(lo)) { const px = d.c[i1]; if (px > 0) for (const lv of shownLevels()) { const p = lv.price; if (p > 0 && Math.abs(p / px - 1) < .006) { if (p < lo) lo = p; if (p > hi) hi = p; } } }   // keep the gamma walls that are close to price in view
       const rg = (hi - lo) || hi * .002, mt = (O.marginTop ?? 8) / 100, mb = (O.marginBottom ?? 8) / 100 + (volOn ? .12 : 0);
       const span = rg / Math.max(.2, 1 - mt - mb); hi = hi + span * mt; lo = lo - span * mb; v.lo = lo; v.hi = hi;
     }
@@ -451,7 +454,7 @@ const PC = (() => {
     const ov = st.comp.filter(c => !KINDS[c.ind.kind].pane);
     if (O.lgInd !== false && ov.length) {
       if (!st.legendMin) for (const c of ov) {
-        y += 17; x = 8; seg(c.out.label, c.ind.hidden ? '#64748b' : (c.ind.color || '#9aa4b2'));
+        y += 17; x = 8; seg(c.out.label, c.ind.hidden ? '#64748b' : (c.ind.color || '#9aa4b2')); if (c.ind.kind === 'gex' && !c.ind.hidden && !gexOk()) seg(st.gex && st.gex.sym === st.meta.sym ? st.gex.note : 'loading...', C.axis);
         if (O.lgIndValues !== false && !c.ind.hidden) for (const l of c.out.leg || []) { const v = l.data[i]; if (v != null) seg(fmt(v, dec), '#cbd5e1'); }
         iconRow(ctx, x, y, c.ind, [c.ind.hidden ? 'eyeoff' : 'eye', 'gear', 'x'], y - 8, 16);
       }
@@ -703,13 +706,21 @@ const PC = (() => {
   }
   // gamma / key levels pushed in from outside (see futures.js)
   const LV_COL = { resistance: '#ef4444', support: '#22c55e', flip: '#f59e0b', magnet: '#a855f7', pos: '#4ade80', neg: '#f87171', level: '#06b6d4' };
+  const MAJOR = ['resistance', 'support', 'flip', 'magnet'];
+  const gexOk = () => !!st.gex && st.gex.sym === st.meta.sym && st.gex.list.length > 0;
+  function shownLevels() {   // the "Gamma levels" indicator (own style) and what the LEVELS button adds; a level is never drawn twice
+    const inds = gexOk() ? st.comp.filter(x => x.ind.kind === 'gex' && !x.ind.hidden).map(x => x.ind) : [], out = [];
+    for (const ind of inds.slice(0, 1)) { const s = ind.s || {}; for (const lv of st.gex.list) { const o = s[lv.kind] || {}; if (!o.off) out.push({ ...lv, color: o.c, width: o.w, dash: o.d && DASHES[o.d], notag: !!(s.tag && s.tag.off), own: true }); } }
+    if (st.showLevels) out.push(...(inds.length ? st.levels.filter(lv => !GNAMES[lv.kind]) : st.levels));
+    return out;
+  }
   function drawLevels(ctx, pw, Y, mainH) {
-    if (!st.showLevels || !st.levels.length) return; ctx.save(); ctx.font = '600 10px ' + FONT.split(' ').slice(1).join(' '); ctx.textBaseline = 'middle'; ctx.textAlign = 'right';
+    const all = shownLevels(); if (!all.length) return; ctx.save(); ctx.font = '600 10px ' + FONT.split(' ').slice(1).join(' '); ctx.textBaseline = 'middle'; ctx.textAlign = 'right';
     const items = [];
-    for (const lv of st.levels) { const y = Y(lv.price); if (!(y > 4 && y < mainH - 4)) continue; const c = lv.color || LV_COL[lv.kind] || '#06b6d4', major = ['resistance', 'support', 'flip', 'magnet'].includes(lv.kind); items.push({ lv, y, c, major }); }
-    for (const it of items) { ctx.strokeStyle = it.c; ctx.lineWidth = it.major ? 1.1 : .8; ctx.setLineDash(it.major ? [7, 5] : [2, 5]); ctx.globalAlpha = it.major ? .6 : .35; ctx.beginPath(); ctx.moveTo(0, it.y); ctx.lineTo(pw, it.y); ctx.stroke(); }
+    for (const lv of all) { const y = Y(lv.price); if (!(y > 4 && y < mainH - 4)) continue; const c = lv.color || LV_COL[lv.kind] || '#06b6d4', major = MAJOR.includes(lv.kind); items.push({ lv, y, c, major }); }
+    for (const it of items) { ctx.strokeStyle = it.c; ctx.lineWidth = it.lv.width || (it.major ? 1.1 : .8); ctx.setLineDash(it.lv.dash || (it.major ? [7, 5] : [2, 5])); ctx.globalAlpha = it.major ? .6 : .35; ctx.beginPath(); ctx.moveTo(0, it.y); ctx.lineTo(pw, it.y); ctx.stroke(); }
     ctx.globalAlpha = 1; ctx.setLineDash([]); let prev = -99;
-    for (const it of items.filter(x => x.major).sort((a, b) => a.y - b.y)) {   // tags on the right edge, only for the main levels, never overlapping
+    for (const it of items.filter(x => x.major && !x.lv.notag).sort((a, b) => a.y - b.y)) {   // tags on the right edge, only for the main levels, never overlapping
       const y = Math.max(it.y, prev + 15); prev = y; const t = `${it.lv.label} ${fmt(it.lv.price, st.meta.dec ?? 2)}`, w = ctx.measureText(t).width + 10;
       ctx.fillStyle = it.c; ctx.globalAlpha = .92; ctx.beginPath(); ctx.roundRect ? ctx.roundRect(pw - w - 4, y - 7, w, 14, 7) : ctx.rect(pw - w - 4, y - 7, w, 14); ctx.fill(); ctx.globalAlpha = 1; ctx.fillStyle = '#04121c'; ctx.fillText(t, pw - 9, y + .5);
     }
@@ -1073,13 +1084,15 @@ const PC = (() => {
     const sw = (key, c) => `<label class="ip-sw" style="--c:${c}" title="Color"><input type="color" data-c="${key}" value="${c}" aria-label="Color"></label>`;
     const eye = (key, name) => `<label class="ip-tg" title="Show / hide"><input type="checkbox" data-vis="${key}" ${sty(key).off ? '' : 'checked'} aria-label="Show ${name}"><i></i></label>`;
     const slide = (key, a) => `<label class="is-op">Strength <input type="range" min="0" max="100" value="${Math.round(a * 100)}" data-op="${key}"><b>${Math.round(a * 100)}%</b></label>`;
+    const lineCtl = (key, dn) => `<select data-w="${key}" aria-label="Thickness">${opts([[1, 'Thin'], ['', 'Normal'], [2, 'Medium'], [3, 'Thick'], [4, 'Extra thick']], sty(key).w || '')}</select><select data-d="${key}" aria-label="Line style">${opts([['solid', 'Solid'], ['dashed', 'Dashed'], ['dotted', 'Dotted']], sty(key).d || dn)}</select>`;
     let rows = [];
     const colourOf = key => { const r = rows.find(x => x.key === key); return key === 'main' || key === 'name' ? (ind.color || K.color) : sty(key).c || (r && r.def()) || '#ffffff'; };
     function body() {
       const raw = () => { try { return computeRaw(ind, FAKE, 252); } catch (e) { return { lines: [], fills: [], hist: [], hlines: [] }; } }, R = raw(), seen = new Set(); rows = [];
       R.lines.forEach((l, i) => { const key = lineKey(ind, l, i); if (seen.has(key)) return; seen.add(key);
         const name = ind.kind === 'vwap' ? VNAMES[key] : LNAMES[ind.kind] ? LNAMES[ind.kind][i][1] : 'Line', dn = !(l.dash && l.dash.length) ? 'solid' : l.dash[0] === 2 ? 'dotted' : 'dashed';
-        rows.push({ key, name, def: () => rgbaOf(raw().lines[i].color).hex, ctl: `<select data-w="${key}" aria-label="Thickness">${opts([[1, 'Thin'], ['', 'Normal'], [2, 'Medium'], [3, 'Thick'], [4, 'Extra thick']], sty(key).w || '')}</select><select data-d="${key}" aria-label="Line style">${opts([['solid', 'Solid'], ['dashed', 'Dashed'], ['dotted', 'Dotted']], sty(key).d || dn)}</select>`, vis: true }); });
+        rows.push({ key, name, def: () => rgbaOf(raw().lines[i].color).hex, ctl: lineCtl(key, dn), vis: true }); });
+      if (ind.kind === 'gex') { for (const key in GNAMES) rows.push({ key, name: GNAMES[key], def: () => LV_COL[key], ctl: lineCtl(key, MAJOR.includes(key) ? 'dashed' : 'dotted'), vis: true }); rows.push({ key: 'tag', name: 'Name and price on the right', nocol: true, ctl: '', vis: true }); }
       if (ind.kind === 'vwap') rows.reverse();
       if (R.fills.length) rows.push({ key: 'fill', name: ind.kind === 'ichi' ? 'Cloud shading' : 'Shading', def: () => rgbaOf(raw().fills[0].color).hex, ctl: slide('fill', sty('fill').o ?? rgbaOf(R.fills[0].color).a), vis: true });
       const nc = rows.length; if (R.hist.length && R.lines.length) rows.push({ key: 'hist', name: 'Bars', nocol: true, ctl: '', vis: true });
@@ -1104,7 +1117,7 @@ const PC = (() => {
       all('[data-hl]', x => x.onchange = () => { const v = R.hlines.map((d0, i) => (sty('hl').v || [])[i] ?? d0), n = parseFloat(x.value); if (isFinite(n)) { v[+x.dataset.hl] = n; put('hl', { v }); } else x.value = v[+x.dataset.hl]; });
       all('[data-p]', x => x.onchange = () => { const ok = setParam(ind, x.dataset.p, x.value); if (ok) live(); if (x.tagName === 'SELECT') body(); else x.value = ind.p[x.dataset.p] ?? K.p[x.dataset.p]; });
       all('[data-tf]', b => b.onclick = () => { ind.tf = b.dataset.tf; live(); all('[data-tf]', z => z.classList.toggle('on', z === b)); });
-      w.querySelector('[data-def]').onclick = () => { delete ind.s; delete ind.line; ind.color = K.color; ind.p = { ...K.p }; ind.tf = 'all'; live(); body(); };
+      w.querySelector('[data-def]').onclick = () => { delete ind.s; if (K.s) ind.s = JSON.parse(JSON.stringify(K.s)); delete ind.line; ind.color = K.color; ind.p = { ...K.p }; ind.tf = 'all'; live(); body(); };
       w.querySelector('[data-undo]').onclick = () => { const o = JSON.parse(undo); for (const q in ind) if (!['on', 'hidden', 'min'].includes(q)) delete ind[q]; for (const q in o) if (!['on', 'hidden', 'min'].includes(q)) ind[q] = o[q]; live(); body(); };
       w.querySelector('.ip-head').onmousedown = e => { if (e.target.closest('button')) return; e.preventDefault(); const r = w.getBoundingClientRect(), dx = e.clientX - r.left, dy = e.clientY - r.top;
         const mv = ev => { w.style.left = Math.max(0, Math.min(innerWidth - 80, ev.clientX - dx)) + 'px'; w.style.top = Math.max(0, Math.min(innerHeight - 40, ev.clientY - dy)) + 'px'; }, up = () => { removeEventListener('mousemove', mv); removeEventListener('mouseup', up); };
@@ -1118,7 +1131,7 @@ const PC = (() => {
   }
   function buildIndPanel(el) {
     const keep = ['#ip-list', '#ip-grid'].map(q => { const x = el.querySelector(q); return x ? x.scrollTop : 0; });
-    const GROUPS = ['All', 'Trend', 'Bands', 'Volume', 'Momentum', 'Volatility'];
+    const GROUPS = ['All', 'Trend', 'Bands', 'Levels', 'Volume', 'Momentum', 'Volatility'];
     const ui = el._ui || (el._ui = { cat: 'All', q: '' });
     const esc = t => String(t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
     el.innerHTML = `<div class="ip-head" id="ip-drag"><div><div class="ip-title">Indicators</div><div class="ip-sub">drag here to move · drag the corner to resize · saved automatically</div></div><button class="ip-x" id="ind-close" title="Close">✕</button></div>
@@ -1173,7 +1186,7 @@ const PC = (() => {
       const q = ui.q.trim().toLowerCase();
       const items = Object.entries(KINDS).filter(([k, v]) => (ui.cat === 'All' || v.g === ui.cat) && (!q || (v.label + ' ' + v.info + ' ' + k + ' ' + v.g).toLowerCase().includes(q)));
       grid.innerHTML = items.length ? items.map(([k, v]) => `<button class="ip-card" data-add="${k}" title="${esc(v.info)}"><i style="--c:${v.color}"></i><span><b>${v.label}</b><small>${v.info}</small></span><em>${v.pane ? 'pane' : 'price'}</em></button>`).join('') : '<div class="ip-empty">Nothing found.</div>';
-      grid.querySelectorAll('[data-add]').forEach(b => b.onclick = () => { const k = b.dataset.add; st.inds.push({ kind: k, p: { ...KINDS[k].p }, color: KINDS[k].color, on: true, tf: 'all' }); save(); renderList(); b.classList.add('added'); setTimeout(() => b.classList.remove('added'), 500); const l = list; l.scrollTop = l.scrollHeight; });
+      grid.querySelectorAll('[data-add]').forEach(b => b.onclick = () => { const k = b.dataset.add; st.inds.push({ kind: k, p: { ...KINDS[k].p }, color: KINDS[k].color, on: true, tf: 'all', ...(KINDS[k].s ? { s: JSON.parse(JSON.stringify(KINDS[k].s)) } : {}) }); save(); renderList(); b.classList.add('added'); setTimeout(() => b.classList.remove('added'), 500); const l = list; l.scrollTop = l.scrollHeight; });
     }
     el.querySelector('#ip-q').oninput = e => { ui.q = e.target.value; renderGrid(); };
     el.querySelector('#ip-q').onkeydown = e => e.stopPropagation();
@@ -1319,5 +1332,5 @@ const PC = (() => {
     if (!run) requestAnimationFrame(glide);
   }
   setInterval(() => { if (st.d && st.lastP && !RP.on && st.lastPSym === st.meta.sym + '|' + st.meta.iv && roll(st.lastP) === true) req(); }, 250);
-  return { init, set, tick, replay: () => (RP.on || RP.picking ? exitReplay() : startPick()), replayOn: () => RP.on || RP.picking, redraw: req, setExternal: x => { st.ext = x || {}; req(); }, addDrawing: dr => add(dr), setLevels: (l, on) => { st.levels = l || []; if (on !== undefined) { st.showLevels = on; LS.set('qt.levels2', on); } req(); }, levelsOn: () => st.showLevels, getDrawings: () => st.drawings, toggleIndicators: () => { const el = st.indEl, r = st.cv ? st.cv.getBoundingClientRect() : null; if (r) { el.style.setProperty('--ipx', Math.round(r.left + 52) + 'px'); const tp = Math.round(Math.max(52, r.top + 8)); el.style.top = tp + 'px'; el.style.maxHeight = Math.max(320, innerHeight - tp - 14) + 'px'; } const sv = LS.get('qt.ip', null); if (sv) { el.style.left = Math.max(0, Math.min(innerWidth - 120, sv.x)) + 'px'; el.style.top = Math.max(0, Math.min(innerHeight - 60, sv.y)) + 'px'; el.style.width = Math.min(innerWidth - 10, sv.w) + 'px'; el.style.height = Math.min(innerHeight - 10, sv.h) + 'px'; el.style.maxHeight = 'none'; } else { el.style.maxHeight = ''; } if (!el._ro) { el._ro = 1; let t; new ResizeObserver(() => { clearTimeout(t); t = setTimeout(() => { if (el.classList.contains('on')) savePos(); }, 250); }).observe(el); } el.classList.toggle('on'); buildIndPanel(el); }, goLatest: () => goLatest(true), KINDS, _st: st };
+  return { init, set, tick, replay: () => (RP.on || RP.picking ? exitReplay() : startPick()), replayOn: () => RP.on || RP.picking, redraw: req, setExternal: x => { st.ext = x || {}; req(); }, addDrawing: dr => add(dr), setLevels: (l, on) => { st.levels = l || []; if (on !== undefined) { st.showLevels = on; LS.set('qt.levels2', on); } req(); }, setGamma: g => { st.gex = g; req(); }, levelsOn: () => st.showLevels, getDrawings: () => st.drawings, toggleIndicators: () => { const el = st.indEl, r = st.cv ? st.cv.getBoundingClientRect() : null; if (r) { el.style.setProperty('--ipx', Math.round(r.left + 52) + 'px'); const tp = Math.round(Math.max(52, r.top + 8)); el.style.top = tp + 'px'; el.style.maxHeight = Math.max(320, innerHeight - tp - 14) + 'px'; } const sv = LS.get('qt.ip', null); if (sv) { el.style.left = Math.max(0, Math.min(innerWidth - 120, sv.x)) + 'px'; el.style.top = Math.max(0, Math.min(innerHeight - 60, sv.y)) + 'px'; el.style.width = Math.min(innerWidth - 10, sv.w) + 'px'; el.style.height = Math.min(innerHeight - 10, sv.h) + 'px'; el.style.maxHeight = 'none'; } else { el.style.maxHeight = ''; } if (!el._ro) { el._ro = 1; let t; new ResizeObserver(() => { clearTimeout(t); t = setTimeout(() => { if (el.classList.contains('on')) savePos(); }, 250); }).observe(el); } el.classList.toggle('on'); buildIndPanel(el); }, goLatest: () => goLatest(true), KINDS, _st: st };
 })();
