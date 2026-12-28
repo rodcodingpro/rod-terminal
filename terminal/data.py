@@ -95,6 +95,7 @@ class Cache:
 
 class MarketData:
     def __init__(self, demo_mode: bool = False):
+        self._chain_ok, self.chain_missing = {}, {}      # last good option prices per expiry, and the expiries Yahoo did not send
         self.demo = demo_mode or yf is None
         self.cache = Cache()
         self.errors: list[str] = []
@@ -468,6 +469,24 @@ class MarketData:
         return self.cache.get(("s", q.lower()), 3600, fetch)
 
     # -------------------------------------------------------------- options
+    def _one_chain(self, t, symbol: str, e: str, last_try: float):
+        """Calls and puts of one expiry. Yahoo sometimes answers with nothing: ask once more, then use the last
+        good answer for this expiry (up to 1 hour old). None = really missing."""
+        good = lambda df: df is not None and len(df) and "strike" in df
+        for n in range(2):
+            if n and time.time() > last_try:
+                break
+            try:
+                ch = t.option_chain(e)
+                if good(ch.calls) and good(ch.puts):
+                    self._chain_ok[(symbol, e)] = (time.time(), ch.calls, ch.puts)
+                    return ch.calls, ch.puts
+            except Exception:
+                pass
+            time.sleep(0.4)
+        old = self._chain_ok.get((symbol, e))
+        return (old[1], old[2]) if old and time.time() - old[0] < 3600 else None
+
     def option_chains(self, symbol: str, max_exp: int = 8):
         """Real chains for optionable tickers (QQQ, SPY, NVDA...). Yahoo has no NQ futures options,
         so use QQQ as the Nasdaq-100 proxy for the volatility surface."""
@@ -478,12 +497,20 @@ class MarketData:
                 def pull():
                     t = yf.Ticker(symbol)
                     exps = list(t.options)[:max_exp]
+                    if not exps:                       # Yahoo sometimes sends an empty list of dates: ask once more
+                        time.sleep(0.8)
+                        t = yf.Ticker(symbol)
+                        exps = list(t.options)[:max_exp]
                     today = pd.Timestamp.today().normalize()
-                    res = []
+                    res, miss, t0 = [], [], time.time()
                     for e in exps:
-                        ch = t.option_chain(e)
+                        ch = self._one_chain(t, symbol, e, t0 + 12) if time.time() - t0 < 20 else None
+                        if ch is None:
+                            miss.append(e)
+                            continue
                         T = max((pd.Timestamp(e) - today).days, 0.5) / 365 + 16 / 24 / 365
-                        res.append({"expiry": e, "T": T, "calls": ch.calls, "puts": ch.puts})
+                        res.append({"expiry": e, "T": T, "calls": ch[0], "puts": ch[1]})
+                    self.chain_missing[symbol] = miss
                     return res
                 out = self._y(pull, 25)
                 if not out:

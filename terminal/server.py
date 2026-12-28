@@ -202,10 +202,15 @@ class API:
         S = qt.get("last") or 0.0
         if S <= 0:
             return {"ok": False, "error": f"No live price for {proxy} right now (Yahoo not answering). Press refresh in a moment.", "spot": 0, "symbol": s, "underlying": proxy}
-        chains = self.md.option_chains(proxy, max_exp=12)
+        try:
+            chains = self.md.option_chains(proxy, max_exp=12)
+        except Exception:
+            chains = None
         if not chains:
             return {"ok": False, "error": f"No option chain for {proxy} from Yahoo right now. Press refresh in a moment.", "spot": S, "symbol": s, "underlying": proxy}
         out = G.gamma_levels(chains, S, self.md.risk_free(), max_days=float(q.get("days", [45])[0]), show=float(q.get("show", [0.12])[0]))
+        have = {c["expiry"] for c in chains}
+        out["missing"] = [e for e in self.md.chain_missing.get(proxy, []) if e not in have]
         out.update({"symbol": s, "underlying": proxy, "demo": self.md.demo})
         if not out.get("ok"):
             return out
