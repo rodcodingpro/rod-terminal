@@ -96,8 +96,9 @@ const PC = (() => {
         out.fills.push({ up: u, dn: l, color: col + '14' }); L(u); L(l); L(m, col, { dash: [4, 3] }); out.label = `BB ${p.len} ${p.mult}`; break; }
       case 'vwap': {
         if (!d.vwap) { out.label = 'VWAP (intraday only)'; break; }
-        if (p.bands >= 2) { L(d.up2, '#06b6d4', { dash: [2, 3], sess: true }); L(d.dn2, '#06b6d4', { dash: [2, 3], sess: true }); }
-        if (p.bands >= 1) { L(d.up1, '#a855f7', { dash: [4, 3], sess: true }); L(d.dn1, '#a855f7', { dash: [4, 3], sess: true }); }
+        const ds = { solid: [], dashed: [4, 3], dotted: [2, 3] }[ind.line];   // band line style picked in the Indicators panel
+        if (p.bands >= 2) { L(d.up2, '#06b6d4', { dash: ds || [2, 3], sess: true }); L(d.dn2, '#06b6d4', { dash: ds || [2, 3], sess: true }); }
+        if (p.bands >= 1) { L(d.up1, '#a855f7', { dash: ds || [4, 3], sess: true }); L(d.dn1, '#a855f7', { dash: ds || [4, 3], sess: true }); }
         L(d.vwap, col, { width: 1.6, sess: true }); out.label = 'VWAP'; break;
       }
       case 'kc': { const m = ema(c, p.len), a = rma(trueRange(d), p.len), u = m.map((v, i) => v == null || a[i] == null ? null : v + p.mult * a[i]), l = m.map((v, i) => v == null || a[i] == null ? null : v - p.mult * a[i]);
@@ -1035,7 +1036,10 @@ const PC = (() => {
       el.querySelector('#ip-n').textContent = st.inds.length;
       list.innerHTML = st.inds.length ? st.inds.map((ind, k) => {
         const K = KINDS[ind.kind]; if (!K) return '';
-        const ps = Object.keys(K.p).map(q => `<label class="ip-p"><span>${q}</span><input type="number" step="any" data-k="${k}" data-p="${q}" value="${ind.p[q] ?? K.p[q]}"></label>`).join('');
+        const opts = (list, cur) => list.map(([v, l]) => `<option value="${v}" ${String(v) === String(cur) ? 'selected' : ''}>${l}</option>`).join('');
+        const nb = Math.max(0, Math.min(2, Math.floor(ind.p.bands ?? 2)));
+        const ps = ind.kind === 'vwap' ? `<label class="ip-p"><span>bands</span><select data-k="${k}" data-p="bands">${opts([[0, 'Off'], [1, '1'], [2, '2']], nb)}</select></label>
+          <label class="ip-p"><span>band line</span><select data-ln="${k}" ${nb ? '' : 'disabled'}>${opts([['solid', 'Solid'], ['dashed', 'Dashed'], ['dotted', 'Dotted']], ind.line || 'dashed')}</select></label>` : Object.keys(K.p).map(q => `<label class="ip-p"><span>${q}</span><input type="number" step="any" data-k="${k}" data-p="${q}" value="${ind.p[q] ?? K.p[q]}"></label>`).join('');
         const tf = ind.tf || 'all';
         return `<div class="ip-row${ind.on ? '' : ' off'}" draggable="true" data-i="${k}">
           <span class="ip-grip" title="Drag to reorder">⋮⋮</span>
@@ -1047,7 +1051,8 @@ const PC = (() => {
           <button class="ip-del" data-del="${k}" title="Remove">✕</button></div>`;
       }).join('') : '<div class="ip-empty">No indicators yet. Pick one below.</div>';
       list.querySelectorAll('[data-on]').forEach(x => x.onchange = () => { st.inds[x.dataset.on].on = x.checked; x.closest('.ip-row').classList.toggle('off', !x.checked); save(); });
-      list.querySelectorAll('[data-p]').forEach(x => x.onchange = () => { const v = parseFloat(x.value); if (isFinite(v) && v > 0) st.inds[x.dataset.k].p[x.dataset.p] = v; save(); });
+      list.querySelectorAll('[data-p]').forEach(x => x.onchange = () => { const v = parseFloat(x.value); if (isFinite(v) && (v > 0 || (v === 0 && x.dataset.p === 'bands'))) st.inds[x.dataset.k].p[x.dataset.p] = v; save(); if (x.tagName === 'SELECT') renderList(); });
+      list.querySelectorAll('[data-ln]').forEach(x => x.onchange = () => { st.inds[x.dataset.ln].line = x.value; save(); });
       list.querySelectorAll('[data-col]').forEach(x => x.oninput = () => { st.inds[x.dataset.col].color = x.value; x.parentNode.style.setProperty('--c', x.value); saveInds(); recompute(); });
       list.querySelectorAll('[data-tf]').forEach(x => x.onclick = () => { st.inds[x.dataset.tf].tf = x.dataset.v; save(); renderList(); });
       list.querySelectorAll('[data-del]').forEach(x => x.onclick = () => { const row = x.closest('.ip-row'); row.classList.add('gone'); setTimeout(() => { st.inds.splice(+x.dataset.del, 1); save(); renderList(); }, 160); });

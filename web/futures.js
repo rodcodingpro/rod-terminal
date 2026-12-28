@@ -4,7 +4,7 @@ const FUT_TABS = new Set(['signals', 'board', 'gamma', 'rt', 'paper']);
 const QUANT_TABS = new Set(['surfx', 'surf', 'qa', 'mc', 'chain', 'port', 'vol']);
 const FLOW_TABS = new Set(['fp', 'hm']);
 const WS = (() => {
-  let cur = LS.get('rod.ws', 'futures'), cws = LS.get('rod.cws', []);   // cws = your own workspaces: [{ id, name, tabs: [tab ids] }]
+  let cur = LS.get('rod.ws', 'futures'), cws = LS.get('rod.cws', []);   // cws = your own workspaces: [{ id, name, tabs: [tab ids], noChart: true = the price chart is hidden }]
   { // research tabs that were replaced -> the new ones (custom workspaces keep working)
     const MAP = { opt: 'sharpe', dl: 'ff', ga: 'lat', hs: 'pay', pca: 'gbm' }; let ch = false;
     cws.forEach(c => { if (!c.tabs || !c.tabs.some(t => t in MAP)) return; const out = []; c.tabs.forEach(t => { if (t in MAP) { if (!out.includes(MAP[t])) out.push(MAP[t]); } else out.push(t); }); if (!out.includes('volr')) out.push('volr'); c.tabs = out; ch = true; });
@@ -17,7 +17,7 @@ const WS = (() => {
   const of = t => { const c = custom(); return c && c.tabs.includes(t) ? cur : base(t); };
   const has = t => { const c = custom(); return c ? c.tabs.includes(t) : base(t) === cur; };
   const first = () => { const c = custom(); if (c) return c.tabs[0] || null; return cur === 'futures' ? 'signals' : cur === 'quant' ? 'surfx' : cur === 'flow' ? 'fp' : cur === 'world' ? null : 'lab'; };
-  const applyLayout = t => { const c = custom(); document.body.dataset.ws = c ? base(t || first() || 'signals') : cur; if (typeof layoutSoon === 'function') layoutSoon(); };
+  const applyLayout = t => { const c = custom(); document.body.dataset.ws = c ? base(t || first() || 'signals') : cur; document.body.classList.toggle('lab-nochart', !!(c && c.noChart)); if (typeof layoutSoon === 'function') layoutSoon(); };
   // the PAPER tab only exists while a paper trade is open; it shows the live P&L
   function refresh() {
     const inTrade = !!(window.PAPER && Object.keys(PAPER.account.pos).length), c = custom();
@@ -49,15 +49,19 @@ const WS = (() => {
     const GN = { futures: 'MARKET', quant: 'QUANT', flow: 'ORDER FLOW', research: 'RESEARCH' }, sel = new Set(c ? c.tabs : []);
     const m = document.createElement('div'); m.id = 'cws-modal';
     m.innerHTML = `<div class="cws-card"><h3>${c ? 'Edit workspace' : 'New workspace'}</h3><label class="cws-n">Name <input id="cws-name" maxlength="18" placeholder="My setup" value="${c ? esc(c.name) : ''}"></label>
-      <div class="cws-h">Choose the tabs you want in it (click to add or remove).</div>
+      <div class="cws-h">Show the price chart above your tabs?</div>
+      <div class="cws-ch" role="radiogroup" aria-label="Price chart"><button type="button" role="radio" data-ch="1"><b>With chart</b><small>Price chart on top, your tabs below</small></button><button type="button" role="radio" data-ch="0"><b>No chart</b><small>Only your tabs, on the full page</small></button></div>
+      <div class="cws-h cws-pick">Choose the tabs you want in it (click to add or remove).</div>
       <div class="cws-g">${Object.keys(GN).map(g => `<div class="cws-gn">${GN[g]}</div>` + all.filter(x => x.grp === g).map(x => `<button type="button" data-t="${x.id}" class="${sel.has(x.id) ? 'on' : ''}">${esc(x.name)}</button>`).join('')).join('')}</div>
       <div class="cws-b">${c ? '<button type="button" class="cws-del">Delete</button>' : ''}<span class="spacer"></span><button type="button" class="cws-cancel">Cancel</button><button type="button" class="cws-ok">${c ? 'Save' : 'Create'}</button></div></div>`;
     document.body.appendChild(m); const order = c ? [...c.tabs] : [], close = () => m.remove(); $('#cws-name', m).focus();
+    let noChart = !!(c && c.noChart); const paintCh = () => $$('#cws-modal [data-ch]').forEach(b => { const on = (b.dataset.ch === '0') === noChart; b.classList.toggle('on', on); b.setAttribute('aria-checked', on); }); paintCh();
+    $$('#cws-modal [data-ch]').forEach(b => b.onclick = () => { noChart = b.dataset.ch === '0'; paintCh(); });
     m.onclick = e => { if (e.target === m) close(); const t = e.target.closest('button[data-t]'); if (t) { const id = t.dataset.t, k = order.indexOf(id); if (k >= 0) order.splice(k, 1); else order.push(id); t.classList.toggle('on', k < 0); } };
     $('.cws-cancel', m).onclick = close;
     if (c) $('.cws-del', m).onclick = () => { UI.sure('Delete the workspace "' + c.name + '"? (Your tabs are not deleted, only this shortcut.)', 'Delete').then(y => { if (!y) return; cws = cws.filter(x => x !== c); saveC(); close(); set(cur === c.id ? 'futures' : cur); }); };
-    $('.cws-ok', m).onclick = () => { const name = $('#cws-name', m).value.trim() || 'My setup'; if (!order.length) { $('.cws-h', m).textContent = 'Pick at least one tab.'; $('.cws-h', m).style.color = '#f87171'; return; }
-      if (c) { c.name = name; c.tabs = order; } else { const n = { id: 'c' + Date.now().toString(36), name, tabs: order }; cws.push(n); c = n; } saveC(); close(); set(c.id); };
+    $('.cws-ok', m).onclick = () => { const name = $('#cws-name', m).value.trim() || 'My setup'; if (!order.length) { $('.cws-pick', m).textContent = 'Pick at least one tab.'; $('.cws-pick', m).style.color = '#f87171'; return; }
+      if (c) { c.name = name; c.tabs = order; c.noChart = noChart; } else { const n = { id: 'c' + Date.now().toString(36), name, tabs: order, noChart }; cws.push(n); c = n; } saveC(); close(); set(c.id); };
     m.addEventListener('keydown', e => { if (e.key === 'Escape') close(); if (e.key === 'Enter' && e.target.id === 'cws-name') $('.cws-ok', m).click(); });
   }
   function wire() {

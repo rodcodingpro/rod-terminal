@@ -318,7 +318,7 @@ input[type=range]{width:200px}.vol{font-style:normal;color:var(--dim);min-width:
 /* collapse the bottom panel */
 #bcol{margin-left:4px;border:none;color:var(--amber);font-size:13px;padding:2px 10px}
 body.bcol #grid{grid-template-rows:minmax(0,1fr) 31px}
-body.bcol #p-bottom .tab{display:none!important}
+body.bcol:not(.lab-nochart) #p-bottom .tab{display:none!important}
 body.bcol #tabs{border-bottom:none}
 /* right panel trade buttons */
 .trade-btns{display:grid;grid-template-columns:1fr 1.2fr 1fr;gap:4px;padding:6px 8px;border-bottom:1px solid var(--line)}

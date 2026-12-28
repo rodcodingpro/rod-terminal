@@ -723,6 +723,7 @@ canvas.qt-full{position:fixed!important;inset:16px!important;width:calc(100vw - 
 .ip-ps{display:flex;gap:6px;flex:none}
 .ip-p{display:flex;flex-direction:column;gap:1px}.ip-p span{font-size:9px;color:#6b7280;letter-spacing:.06em;text-transform:uppercase}
 #ind-panel .ip-p input{width:52px;height:24px;padding:0 6px;border-radius:7px;border:1px solid #2a2a2a;background:#0b0b0b;color:#e5e7eb;font-size:11.5px;transition:border-color .15s,box-shadow .15s}
+#ind-panel .ip-p select{width:auto;min-width:0;height:24px;padding:0 4px;border-radius:7px;border:1px solid #2a2a2a;background:#0b0b0b;color:#e5e7eb;font:11.5px var(--ui)}#ind-panel .ip-p select:focus{outline:none;border-color:#f2f2f2;box-shadow:0 0 0 3px rgba(255,255,255,.14)}#ind-panel .ip-p select:disabled{opacity:.4}
 #ind-panel .ip-p input:focus{outline:none;border-color:#f2f2f2;box-shadow:0 0 0 3px rgba(255,255,255,.14)}
 .ip-seg{display:flex;background:#0b0b0b;border:1px solid #262626;border-radius:8px;padding:2px;flex:none}
 #ind-panel .ip-seg button{border:0;background:transparent;color:#6b7280;font-size:10px;padding:3px 7px;border-radius:6px;cursor:pointer;transition:all .15s}
@@ -1241,3 +1242,8 @@ body,#app,main,.panel,.card,.pane,#watch,.insights,.cx,[class*="panel"]{backgrou
 @media(prefers-reduced-motion:reduce){.tvset .srow .sl>.chk input,.tvset .srow .sl>.chk input::after{transition:none}}
 body .spk-pop{background:#111;border-color:#333}body .spk-pop .spk-h{color:#9a9a9a}body .spk-pop .spk-i{background:#1c1c1c;border-color:transparent;color:#e5e5e5}body .spk-pop .spk-i:hover{background:#2a2a2a;color:#fff}body .spk-pop .spk-i.on{background:#f2f2f2;color:#0a0a0a}
 .wl-modal .wl-msg{font-size:14px;line-height:1.5}.wl-modal .wl-msg+.wl-b{margin-top:16px;gap:8px}.wl-modal .wl-msg+.wl-b .cbtn{padding:9px 16px;font-size:13px;border-radius:8px;letter-spacing:0}.wl-modal .wl-msg+.wl-b .cbtn:focus-visible{outline:2px solid #fff;outline-offset:2px}
+/* your own lab without the price chart: the tabs get the whole page */
+body.lab-nochart #p-chart,body.lab-nochart #p-right,body.lab-nochart #sigbar{display:none}
+body.lab-nochart.lab-nochart.lab-nochart.lab-nochart.lab-nochart #grid{grid-template-rows:minmax(0,1fr)!important}body.lab-nochart #p-bottom{grid-row:1}
+.cws-ch{display:grid;grid-template-columns:1fr 1fr;gap:8px}.cws-ch button{text-align:left;padding:11px 14px;border:1px solid var(--line2);border-radius:10px;background:transparent;color:var(--text);cursor:pointer}.cws-ch button b{display:block;font-size:13px}.cws-ch button small{display:block;margin-top:2px;font-size:11.5px;color:var(--dim)}
+.cws-ch button:hover{border-color:#8a8a8a}.cws-ch button.on,.cws-ch button.on:hover{background:#f2f2f2;border-color:#f2f2f2;color:#0a0a0a}.cws-ch button.on small,.cws-ch button.on:hover small{color:#444}
