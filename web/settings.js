@@ -38,7 +38,9 @@ const UI = (() => {
     m.style.left = Math.min(x, innerWidth - r.width - 6) + 'px'; m.style.top = Math.min(y, innerHeight - r.height - 6) + 'px';
   }
   window.addEventListener('mousedown', e => { if (menuEl && !menuEl.contains(e.target)) closeMenu(); }, true);
-  window.addEventListener('keydown', e => { if (e.key === 'Escape') { closeMenu(); closeModal(); } });
+  window.addEventListener('keydown', e => { if (e.key !== 'Escape') return; closeMenu();
+    if ((e.target.closest && e.target.closest('.wl-modal')) || document.querySelector('.crop-ov,.spk-pop')) return;   // Esc in a small pop-up closes only that pop-up
+    if (modalEl && modalEl.leave) modalEl.leave(); else closeModal(); });
   window.addEventListener('blur', closeMenu);
   let modalEl = null;
   function closeModal() { if (modalEl) { modalEl.remove(); modalEl = null; } }
@@ -63,12 +65,12 @@ const UI = (() => {
       inp.onkeydown = e => { if (e.key === 'Enter') end(inp.value); else if (e.key === 'Escape') end(null); };
     });
   }
-  function sure(msg, okLabel = 'Yes') {
+  function sure(msg, okLabel = 'Yes', noLabel = 'Cancel', focusNo = false) {
     return new Promise(res => {
       const m = document.createElement('div'); m.className = 'wl-modal';
       m.innerHTML = '<div class="wl-box"><div class="wl-msg"></div><div class="wl-b"><button class="cbtn" data-c>Cancel</button><button class="cbtn" data-ok></button></div></div>';
-      m.querySelector('.wl-msg').textContent = msg; const ok = m.querySelector('[data-ok]'); ok.textContent = okLabel;
-      document.body.appendChild(m); ok.focus();
+      m.querySelector('.wl-msg').textContent = msg; const ok = m.querySelector('[data-ok]'); ok.textContent = okLabel; const no = m.querySelector('[data-c]'); no.textContent = noLabel;
+      document.body.appendChild(m); (focusNo ? no : ok).focus();
       const end = v => { m.remove(); res(v); };
       ok.onclick = () => end(true); m.querySelector('[data-c]').onclick = () => end(false);
       m.addEventListener('mousedown', e => { if (e.target === m) end(false); });
@@ -140,7 +142,7 @@ const SOUND = (() => {
     openbell: () => { for (let k = 0; k < 4; k++) [1, 2.76, 5.4].forEach((m, j) => tone(880 * m, k * .28, .9 - j * .25, 'sine', .8 / (j + 1))); },
     zap: () => { tone(2400, 0, .12, 'sawtooth', .3, 120); noise(0, .1, .4); },
   };
-  const NAMES = { none: 'Silent', beep: 'Beep', click: 'Click', tick: 'Tick', pop: 'Pop', chime: 'Chime', ding: 'Ding', bell: 'Bell', coin: 'Coin', cash: 'Cash register', success: 'Success ↑', down: 'Down ↓', alarm: 'Alarm', laser: 'Laser', blip: 'Blip', filled: 'Order filled (sound)', chaching: 'Cha-ching!', jackpot: 'Jackpot (slot machine)', level: 'Level up (game)', power: 'Power-up (game)', fanfare: 'Fanfare (trumpets)', sonar: 'Sonar ping', doorbell: 'Doorbell', airport: 'Airport ding-dong', notify: 'Notification', openbell: 'Opening bell (Wall Street)', zap: 'Zap', custom: '📁 My own file (choose…)' };
+  const NAMES = { none: 'Silent', beep: 'Beep', click: 'Click', tick: 'Tick', pop: 'Pop', chime: 'Chime', ding: 'Ding', bell: 'Bell', coin: 'Coin', cash: 'Cash register', success: 'Success', down: 'Down', alarm: 'Alarm', laser: 'Laser', blip: 'Blip', filled: 'Order filled (sound)', chaching: 'Cha-ching!', jackpot: 'Jackpot (slot machine)', level: 'Level up (game)', power: 'Power-up (game)', fanfare: 'Fanfare (trumpets)', sonar: 'Sonar ping', doorbell: 'Doorbell', airport: 'Airport ding-dong', notify: 'Notification', openbell: 'Opening bell (Wall Street)', zap: 'Zap', custom: 'My own file (choose…)' };
   function play(event) {
     const S = SETTINGS.get(); if (!S.sound) return;
     const key = 'snd_' + event, name = S[key] || 'none'; run(name, key);
@@ -228,10 +230,15 @@ const SETTINGS = (() => {
   const set = (k, v) => { S[k] = v; save(); apply(); };
 
   // ----------------------------------------------------------------- dialog
-  const SECTIONS = [
-    ['account', IC('user'), 'Your account'], ['symbol', IC('candle'), 'Symbol'], ['status', IC('list'), 'Status line'], ['scales', IC('arrowsV'), 'Scales & lines'], ['canvas', IC('grid'), 'Canvas'],
-    ['look', IC('palette'), 'Appearance'], ['workspace', IC('futures'), 'Workspace'], ['signals', IC('signal'), 'Insights & gamma'], ['world', IC('target'), 'World page'], ['flow', IC('layers'), 'Footprint & heatmap'], ['trade', IC('briefcase'), 'Trading'], ['sounds', IC('bell'), 'Alerts & sounds'], ['draw', IC('pencil'), 'Drawings'], ['about', IC('info'), 'About'],
+  // [id, name, one line that says what the page is for], in groups
+  const GROUPS = [
+    ['You', [['account', 'Your account', 'Your photo, name and password.']]],
+    ['Chart', [['symbol', 'Symbol', 'Chart type, candle colours and time zone.'], ['status', 'Status line', 'What you see in the top-left corner of the chart.'], ['scales', 'Scales & lines', 'Price labels and lines on the right side of the chart.'], ['canvas', 'Canvas', 'Chart background, grid, crosshair and margins.'], ['draw', 'Drawings', 'How new lines and shapes look and behave.']]],
+    ['App', [['look', 'Appearance', 'Colours and text size of the whole app.'], ['workspace', 'Workspace', 'What opens first and what is shown on screen.'], ['sounds', 'Alerts & sounds', 'Sounds for orders and alerts, and pop-up time.']]],
+    ['Trading', [['trade', 'Trading', 'Paper account costs, order defaults and what shows on the chart.'], ['signals', 'Insights & gamma', 'Volatility limits, position size and gamma levels.'], ['flow', 'Footprint & heatmap', 'How the order-flow charts are drawn.']]],
+    ['More', [['world', 'World page', 'The globe, news tour, planes and ships.'], ['about', 'About', 'Data sources, backup and reset.']]],
   ];
+  const SECTIONS = GROUPS.flatMap(g => g[1]);
   const tv = () => theme();
   const colorV = k => S[k] || ({ hgridColor: tv().grid, vgridColor: tv().grid, scaleText: tv().dim, scaleLine: tv().line2 }[k]) || '#ffffff';
   const col = k => `<label class="sw-in" style="--c:${colorV(k)}"><input type="color" data-k="${k}" value="${colorV(k)}"></label>`;
@@ -242,7 +249,7 @@ const SETTINGS = (() => {
   const h = t => `<div class="sh2">${t}</div>`;
   const sndRow = (k, label) => { const cur = S['snd_' + k] || 'none';
     return row(label, `<span class="spk"><select data-k="snd_${k}" hidden>${Object.entries(SOUND.NAMES).map(([v, l]) => `<option value="${v}" ${cur === v ? 'selected' : ''}>${l}</option>`).join('')}</select>` +
-      `<button type="button" class="spk-b" data-pick="snd_${k}"><span>${SOUND.NAMES[cur] || cur}</span><i></i></button></span><button class="play" data-test="snd_${k}" title="Play">▶</button>`); };
+      `<button type="button" class="spk-b" data-pick="snd_${k}"><span>${SOUND.NAMES[cur] || cur}</span><i></i></button></span><button class="play" data-test="snd_${k}" title="Play this sound">Play</button>`); };
   function pane(id) {
     switch (id) {
       case 'account': return '<div id="acct"></div>';
@@ -256,7 +263,7 @@ const SETTINGS = (() => {
         row(chk('hiLo', 'High & low of the visible range'), '') + h('Scales') + row('Text', col('scaleText') + sel('scaleSize', [[10, '10'], [11, '11'], [12, '12'], [13, '13'], [14, '14']])) + row('Lines', col('scaleLine'));
       case 'canvas': return h('Chart basic styles') + row('Background', sel('bgType', [['solid', 'Solid'], ['gradient', 'Gradient']]) + col('chartBgC') + (S.bgType === 'gradient' ? col('bg2') : '')) +
         row(chk('vgrid', 'Vertical grid lines'), col('vgridColor')) + row(chk('hgrid', 'Horizontal grid lines'), col('hgridColor')) +
-        row('Crosshair', col('crossColor') + sel('crossStyle', [['solid', '━ solid'], ['dashed', '╍ dashed'], ['dotted', '┈ dotted']]) + sel('crossWidth', [[1, '1px'], [2, '2px'], [3, '3px']])) +
+        row('Crosshair', col('crossColor') + sel('crossStyle', [['solid', 'Solid'], ['dashed', 'Dashed'], ['dotted', 'Dotted']]) + sel('crossWidth', [[1, '1px'], [2, '2px'], [3, '3px']])) +
         row('Watermark', sel('watermark', [['none', 'Hidden'], ['symbol', 'Symbol'], ['symtf', 'Symbol + timeframe']]) + col('wmColor') + num('wmOpacity', '%', 1, 64)) +
         h('Margins') + row('Top', num('marginTop', '%')) + row('Bottom', num('marginBottom', '%')) + row('Right', num('rightBars', 'bars'));
       case 'look': return h('Custom colours <button class="mini" id="set-reset-col">reset colours</button>') +
@@ -294,7 +301,7 @@ const SETTINGS = (() => {
         `<p class="dim">Click a drawing to select it, drag its body to move it, drag the square handles to edit it, right-click for colour, width, style, lock, clone and delete. Delete key removes the selected drawing.</p>`;
       case 'about': return `<div class="about"><img src="logo.svg" alt=""><div><b>ROD/TERMINAL</b><br><span class="dim">Quant · options · volatility · paper trading</span><br><br>
         Data: Yahoo Finance (yfinance), Binance/Finnhub websockets, Interactive Brokers (optional).<br>Settings, drawings, watchlists and the paper account are saved on this computer.<br><br>
-        <button id="set-export">⤓ Backup settings + drawings</button> <button id="set-wipe" class="danger">Reset all settings</button></div></div>`;
+        <button id="set-export">Backup settings and drawings</button> <button id="set-wipe" class="danger">Reset all settings</button></div></div>`;
     }
     return '';
   }
@@ -302,18 +309,32 @@ const SETTINGS = (() => {
     const snapshot = JSON.stringify(S);
     const wrap = document.createElement('div'); wrap.className = 'tvset';
     const tpls = () => { try { return JSON.parse(localStorage.getItem('rod.templates') || '{}'); } catch (e) { return {}; } };
-    wrap.innerHTML = `<aside>${SECTIONS.map(([k, ic, l]) => `<button data-sec="${k}"><span>${ic}</span>${l}</button>`).join('')}</aside><main></main>
-      <footer><select id="tpl"></select><span class="spacer"></span><button id="set-cancel">Cancel</button><button id="set-ok" class="ok">Ok</button></footer>`;
-    const fillTpl = () => { wrap.querySelector('#tpl').innerHTML = `<option value="">Template</option><option value="__save">Save as…</option><option value="__def">↺ Apply defaults</option>` +
+    wrap.innerHTML = `<aside>${GROUPS.map(([g, list]) => `<div class="sgrp">${g}</div>` + list.map(([k, l]) => `<button data-sec="${k}">${l}</button>`).join('')).join('')}</aside><main></main>
+      <footer><select id="tpl"></select><span class="spacer"></span><button id="set-cancel">Cancel</button><button id="set-ok" class="ok">OK</button></footer>`;
+    const fillTpl = () => { wrap.querySelector('#tpl').innerHTML = `<option value="">Templates</option><option value="__save">Save as…</option><option value="__def">Apply defaults</option>` +
       Object.keys(tpls()).map(n => `<option value="t:${n}">${n}</option>`).join('') + (Object.keys(tpls()).length ? '<option value="__del">Delete a template…</option>' : ''); };
     const o = UI.modal('Settings', wrap, 'tv');
     o.querySelector('.x').onclick = () => cancel();
     o.onmousedown = e => { if (e.target === o) cancel(); };
-    function cancel() { S = JSON.parse(snapshot); save(); apply(); UI.closeModal(); }
-    let cur = section;
+    // every way out except OK comes through here; with unsaved changes it asks first
+    let asking = false;
+    async function cancel() {
+      if (asking) return;
+      if (JSON.stringify(S) !== snapshot || AUTH.accountDirty()) { asking = true; const y = await UI.sure('Leave without saving? The changes you made here will be lost.', 'Leave', 'Keep editing', true); asking = false; if (!y) return; }
+      if (!wrap.isConnected) return;
+      S = JSON.parse(snapshot); save(); apply(); UI.closeModal();
+    }
+    o.leave = cancel;
+    let cur = section; AUTH.editAccount();
     function show(id) {
+      const main = wrap.querySelector('main'), y = cur === id ? main.scrollTop : 0, [, name, about] = SECTIONS.find(x => x[0] === id) || ['', '', ''];
       cur = id; wrap.querySelectorAll('[data-sec]').forEach(b => b.classList.toggle('on', b.dataset.sec === id));
-      const main = wrap.querySelector('main'); main.innerHTML = pane(id); bind(main); if (id === 'account') AUTH.renderAccount(main.querySelector('#acct'));
+      main.innerHTML = `<div class="st-top"><h2>${name}</h2><p>${about}</p></div>` + pane(id);
+      // every heading gets one card with its rows
+      main.querySelectorAll(':scope > .sh2').forEach(hd => { const c = document.createElement('div'); c.className = 'scard'; let n = hd.nextElementSibling; while (n && !n.matches('.sh2')) { const nx = n.nextElementSibling; c.appendChild(n); n = nx; } hd.after(c); });
+      wrap.querySelector('#tpl').style.visibility = id === 'account' || id === 'about' ? 'hidden' : '';   // templates do not touch the account
+      bind(main); if (id === 'account') AUTH.renderAccount(main.querySelector('#acct'));
+      main.scrollTop = y;
     }
     function bind(main) {
       main.querySelectorAll('[data-k]').forEach(el => {
@@ -350,7 +371,12 @@ const SETTINGS = (() => {
     }
     wrap.querySelectorAll('[data-sec]').forEach(b => b.onclick = () => show(b.dataset.sec));
     wrap.querySelector('#set-cancel').onclick = cancel;
-    wrap.querySelector('#set-ok').onclick = () => { save(); apply(); UI.closeModal(); UI.toast('Settings saved', 'ok', 1800); };
+    // OK saves everything, also name, phone and a typed password; if one of them is refused the window stays open and says why
+    wrap.querySelector('#set-ok').onclick = async e => {
+      const b = e.currentTarget; if (b.disabled) return; b.disabled = true;
+      let ok = false; try { ok = await AUTH.saveAccount(); } finally { b.disabled = false; }
+      if (!ok) { if (cur !== 'account') show('account'); AUTH.showErrors(); return; }
+      save(); apply(); UI.closeModal(); UI.toast('Settings saved', 'ok', 1800); };
     fillTpl();
     wrap.querySelector('#tpl').onchange = e => {
       const v = e.target.value, all = tpls(); e.target.value = '';
@@ -374,7 +400,7 @@ const SNDPICK = (() => {
     if (el) { close(); return; }
     const k = btn.dataset.pick, cur = S[k] || 'none', sel = btn.parentElement.querySelector('select');
     el = document.createElement('div'); el.className = 'spk-pop';
-    el.innerHTML = GROUPS.map(([g, ids]) => `<div class="spk-g"><div class="spk-h">${g}</div><div class="spk-grid">${ids.map(id => `<button type="button" class="spk-i ${id === cur ? 'on' : ''}" data-id="${id}"><span>${id === 'none' ? 'Silent' : id === 'custom' ? '📁 My file…' : SOUND.NAMES[id]}</span></button>`).join('')}</div></div>`).join('');
+    el.innerHTML = GROUPS.map(([g, ids]) => `<div class="spk-g"><div class="spk-h">${g}</div><div class="spk-grid">${ids.map(id => `<button type="button" class="spk-i ${id === cur ? 'on' : ''}" data-id="${id}"><span>${id === 'none' ? 'Silent' : id === 'custom' ? 'My file…' : SOUND.NAMES[id]}</span></button>`).join('')}</div></div>`).join('');
     document.body.appendChild(el);
     const r = btn.getBoundingClientRect(), w = el.offsetWidth, h = el.offsetHeight;
     el.style.left = Math.max(8, Math.min(innerWidth - w - 8, r.left)) + 'px';

@@ -125,30 +125,49 @@ const AUTH = (() => {
     };
     img.src = url;
   });
+  // The photo saves as soon as it is chosen. Name, phone and password wait here until OK (Cancel forgets them).
+  let draft = {}, errs = {}, acEl = null;
+  const editAccount = () => { draft = {}; errs = {}; acEl = null; };
+  const acMsg = (id, t, bad) => { const m = acEl && acEl.querySelector(id); if (m) { m.textContent = t || ''; m.className = 'ac-msg ' + (bad ? 'bad' : 'ok'); } };
+  const showErrors = () => { acMsg('#ac-msg', errs.profile, 1); acMsg('#ac-msg2', errs.pw, 1); const m = acEl && acEl.querySelector(errs.profile ? '#ac-msg' : '#ac-msg2'); if (m) m.scrollIntoView({ block: 'center' }); };
+  const putProfile = async p => { const j = await post('profile', { name: user.name || '', phone: user.phone || '', avatar: user.avatar || '', ...p }); user = { ...user, ...j }; paintMe(); };
+  const putPassword = async () => { await post('password', { current: draft.cur, new: draft.pw }); user.has_password = true; draft.cur = draft.pw = ''; draft.pwOpen = false; };
+  const accountDirty = () => !!user && (!!draft.pw || !!draft.cur || ['name', 'phone'].some(k => draft[k] !== undefined && draft[k].trim() !== (user[k] || '')));
+  const saveAccount = async () => {
+    errs = {}; if (!user) return true;
+    const p = {}; ['name', 'phone'].forEach(k => { if (draft[k] !== undefined && draft[k].trim() !== (user[k] || '')) p[k] = draft[k].trim(); });
+    if (Object.keys(p).length) { try { await putProfile(p); } catch (er) { errs.profile = er.message; } }
+    if (draft.pw || draft.cur) { try { if (!draft.pw) throw new Error('Type the new password too, or clear the current one.'); await putPassword(); } catch (er) { errs.pw = er.message; } }
+    return !errs.profile && !errs.pw;
+  };
   const renderAccount = el => {
     if (!user) { el.innerHTML = '<p class="dim">Log-in is off in this session (started with --no-login).</p>'; return; }
-    let av = user.avatar || '';
+    acEl = el; const at = v => String(v || '').replace(/&/g, '&amp;').replace(/"/g, '&quot;'), val = k => at(draft[k] !== undefined ? draft[k] : user[k]);
     el.innerHTML = `<div class="ac">
-      <div class="ac-top"><div class="ac-av" id="ac-av">${avatarHtml({ avatar: av })}</div>
-        <div><button class="ac-btn" id="ac-pick">Change photo</button> <button class="ac-btn ghost" id="ac-rm">Remove</button><input type="file" id="ac-file" accept="image/*" hidden>
-        <div class="ac-small">${user.provider === 'google' ? 'Signed in with Google' : 'Signed in with e-mail'} · <b>${user.email}</b></div></div></div>
-      <label>Name<input id="ac-name" maxlength="60" placeholder="Your name" value="${(user.name || '').replace(/"/g, '&quot;')}"></label>
-      <label>Phone<input id="ac-phone" maxlength="25" placeholder="+351 900 000 000" value="${user.phone || ''}"></label>
-      <div class="ac-msg" id="ac-msg"></div>
-      <button class="ac-save" id="ac-save">Save changes</button>
-      <div class="sh2">${user.has_password ? 'Change password' : 'Set a password'}</div>
-      ${user.has_password ? '<label>Current password<input id="ac-cur" type="password" autocomplete="current-password"></label>' : ''}
-      <label>New password (8+ characters)<input id="ac-new" type="password" autocomplete="new-password"></label>
-      <div class="ac-msg" id="ac-msg2"></div>
-      <button class="ac-btn" id="ac-pw">Change password</button>
-      <div class="sh2">Session</div><button class="ac-btn danger" id="ac-out">Log out</button></div>`;
+      <div class="scard ac-top"><div class="ac-av" id="ac-av">${avatarHtml({ avatar: user.avatar })}</div>
+        <div class="ac-who"><b>${user.email}</b><span>${user.provider === 'google' ? 'Signed in with Google' : 'Signed in with e-mail'}</span>
+        <div class="ac-bs"><button class="ac-btn" id="ac-pick">Change photo</button><button class="ac-btn ghost" id="ac-rm" ${user.avatar ? '' : 'hidden'}>Remove</button><input type="file" id="ac-file" accept="image/*" hidden></div>
+        <div class="ac-msg" id="ac-msg0" role="status"></div></div></div>
+      <div class="sh2">Profile</div>
+      <div class="scard"><div class="srow"><label class="sl" for="ac-name">Name</label><div class="sc"><input id="ac-name" maxlength="60" placeholder="Your name" value="${val('name')}"></div></div>
+        <div class="srow"><label class="sl" for="ac-phone">Phone</label><div class="sc"><input id="ac-phone" maxlength="25" placeholder="Optional" value="${val('phone')}"></div></div>
+        <div class="ac-msg" id="ac-msg" role="status"></div></div>
+      <div class="sh2">Security</div>
+      <div class="scard"><div class="srow"><div class="sl">Password</div><div class="sc"><button class="ac-btn" id="ac-pwo">${user.has_password ? 'Change password' : 'Set a password'}</button></div></div>
+        <div id="ac-pwf" ${draft.pwOpen ? '' : 'hidden'}>
+          ${user.has_password ? '<label>Current password<input id="ac-cur" type="password" autocomplete="current-password"></label>' : ''}
+          <label>New password (8 characters or more)<input id="ac-new" type="password" autocomplete="new-password"></label>
+          <button class="ac-btn" id="ac-pw">Save password</button></div>
+        <div class="ac-msg" id="ac-msg2" role="status"></div>
+        <div class="srow"><div class="sl">This computer</div><div class="sc"><button class="ac-btn danger" id="ac-out">Log out</button></div></div></div></div>`;
     addEyes(el);
-    const q = s => el.querySelector(s), msg = (id, t, bad) => { const m = q(id); m.textContent = t; m.className = 'ac-msg ' + (bad ? 'bad' : 'ok'); };
+    const q = s => el.querySelector(s), photo = async (av, t) => { try { await putProfile({ avatar: av }); q('#ac-av').innerHTML = avatarHtml({ avatar: av }); q('#ac-rm').hidden = !av; acMsg('#ac-msg0', t); } catch (er) { acMsg('#ac-msg0', er.message, 1); } };
     q('#ac-pick').onclick = () => q('#ac-file').click();
-    q('#ac-file').onchange = async e => { const f = e.target.files[0]; e.target.value = ''; if (!f) return; try { av = await cropImg(f); q('#ac-av').innerHTML = avatarHtml({ avatar: av }); msg('#ac-msg', 'Photo ready. Press "Save changes".'); } catch (er) { msg('#ac-msg', er.message, 1); } };
-    q('#ac-rm').onclick = () => { av = ''; q('#ac-av').innerHTML = avatarHtml({}); msg('#ac-msg', 'Photo removed. Press "Save changes".'); };
-    q('#ac-save').onclick = async () => { try { const j = await post('profile', { name: q('#ac-name').value, phone: q('#ac-phone').value, avatar: av }); user = { ...user, ...j }; paintMe(); msg('#ac-msg', 'Saved.'); } catch (er) { msg('#ac-msg', er.message, 1); } };
-    q('#ac-pw').onclick = async () => { try { await post('password', { current: (q('#ac-cur') || {}).value, new: q('#ac-new').value }); user.has_password = true; msg('#ac-msg2', 'Password changed.'); if (q('#ac-new')) q('#ac-new').value = ''; if (q('#ac-cur')) q('#ac-cur').value = ''; } catch (er) { msg('#ac-msg2', er.message, 1); } };
+    q('#ac-file').onchange = async e => { const f = e.target.files[0]; e.target.value = ''; if (!f) return; let av; try { av = await cropImg(f); } catch (er) { if (er.message !== 'Cancelled.') acMsg('#ac-msg0', er.message, 1); return; } photo(av, 'Photo saved.'); };
+    q('#ac-rm').onclick = () => UI.sure('Remove your photo?', 'Remove').then(y => { if (y) photo('', 'Photo removed.'); });
+    [['#ac-name', 'name', '#ac-msg'], ['#ac-phone', 'phone', '#ac-msg'], ['#ac-cur', 'cur', '#ac-msg2'], ['#ac-new', 'pw', '#ac-msg2']].forEach(([s, k, m]) => { const i = q(s); if (!i) return; if (k === 'cur' || k === 'pw') i.value = draft[k] || ''; i.oninput = () => { draft[k] = i.value; acMsg(m, ''); }; });
+    q('#ac-pwo').onclick = () => { draft.pwOpen = !draft.pwOpen; q('#ac-pwf').hidden = !draft.pwOpen; if (draft.pwOpen) (q('#ac-cur') || q('#ac-new')).focus(); else { draft.cur = draft.pw = ''; ['#ac-cur', '#ac-new'].forEach(s => { if (q(s)) q(s).value = ''; }); acMsg('#ac-msg2', ''); } };
+    q('#ac-pw').onclick = async () => { try { await putPassword(); renderAccount(el); acMsg('#ac-msg2', 'Password changed.'); } catch (er) { acMsg('#ac-msg2', er.message, 1); } };
     q('#ac-out').onclick = logout;
   };
 
@@ -162,5 +181,5 @@ const AUTH = (() => {
     if (window.BOOT && BOOT.leave) setTimeout(() => BOOT.leave(false), Math.max(0, 1500 - performance.now()));
     return new Promise(res => { resolve = res; show('login'); });
   };
-  return { gate, renderAccount, get me() { return me; }, get user() { return user; } };
+  return { gate, renderAccount, editAccount, accountDirty, saveAccount, showErrors, get me() { return me; }, get user() { return user; } };
 })();

@@ -449,13 +449,15 @@ const CHM = [['delta', 'Delta'], ['gamma', 'Gamma'], ['theta', 'Theta'], ['vega'
 CH.metric = CH.metric || 'gamma';
 const mdate = e => { try { return new Date(e + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: '2-digit' }); } catch (x) { return e; } };
 function chHeader(d) {
-  const ivr = d.iv_index, rank = ivr ? ivr.rank : d.rv_pct, rankTxt = ivr ? `${ivr.name} rank ${pc(rank, 0)} (1y)` : `realized-vol rank ${pc(rank, 0)} (1y)`;
+  const ivr = d.iv_index, rank = ivr ? ivr.rank : d.rv_pct, lvl = rank == null ? '' : rank > .66 ? 'High' : rank < .33 ? 'Low' : 'Medium',
+    rankSub = rank == null ? 'not enough history' : ivr ? `${lvl} · ${ivr.name.replace('^', '')} above ${pc(ivr.pct, 0)} of days (1y)` : `${lvl} · no IV index, uses realized vol`;
   $('#ch-spot').innerHTML = `Spot <b>${f2(d.spot)}</b>`;
   $('#ch-chips').innerHTML = d.expiries.slice(0, 9).map((e, i) => `<button class="chx-chip ${i == CH.exp ? 'on' : ''}" data-i="${i}">${mdate(e)}${i == CH.exp ? ' · ' + Math.round(d.days) + 'd' : ''}</button>`).join('');
   $$('#ch-chips button').forEach(b => b.onclick = () => { CH.exp = +b.dataset.i; CH.i = null; chainTab(); });
   const rr = d.iv_rv, rrTxt = rr > 1.15 ? 'options are expensive' : rr < .9 ? 'options are cheap' : 'fairly priced', pcr = d.pcr_oi, pcrTxt = pcr > 1.2 ? 'more puts: cautious crowd' : pcr < .8 ? 'more calls: optimistic crowd' : 'balanced';
   const gex = d.gex_total, k = (lab, v, sub, cls = '') => `<div class="chx-k"><small>${lab}</small><b class="${cls}">${v}</b><em>${sub}</em></div>`;
-  $('#ch-stats').innerHTML = k('ATM implied vol', pc(d.atm_iv), `${rankTxt} · realized ${pc(d.rv20)}`) +
+  $('#ch-stats').innerHTML = k('ATM implied vol', pc(d.atm_iv), `realized ${pc(d.rv20)}`) +
+    k(ivr ? 'IV rank (1 year)' : 'Vol rank (1 year)', rank == null ? '-' : pc(rank, 0), rankSub, lvl === 'High' ? 'down' : lvl === 'Low' ? 'up' : '') +
     k('Expected move to expiry', `±${f2(d.exp_move)} pts`, `±${pc(d.exp_move / d.spot)} · range ${f2(d.spot - d.exp_move, 0)} – ${f2(d.spot + d.exp_move, 0)}`) +
     k('Volatility vs realized', `${f2(rr)}×`, rrTxt, rr > 1.15 ? 'down' : rr < .9 ? 'up' : '') +
     k('Put / call open interest', f2(pcr), pcrTxt) +
