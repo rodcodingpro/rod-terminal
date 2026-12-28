@@ -2,9 +2,10 @@
 const MC = (() => {
   const LAY = {
     1: { n: 1, label: '1 chart', cols: '1fr', rows: '1fr', d: '<rect x="2" y="2" width="30" height="22" rx="2"/>' },
+    '3r': { n: 3, label: '2 + 1 big', cols: '1fr 1fr', rows: '1fr 1fr', d: '<rect x="2" y="2" width="14" height="10" rx="2"/><rect x="2" y="14" width="14" height="10" rx="2"/><rect x="18" y="2" width="14" height="22" rx="2"/>', big: 'grid-row:1/3;grid-column:2' },
     '2h': { n: 2, label: '2 side by side', cols: '1fr 1fr', rows: '1fr', d: '<rect x="2" y="2" width="14" height="22" rx="2"/><rect x="18" y="2" width="14" height="22" rx="2"/>' },
     '2v': { n: 2, label: '2 stacked', cols: '1fr', rows: '1fr 1fr', d: '<rect x="2" y="2" width="30" height="10" rx="2"/><rect x="2" y="14" width="30" height="10" rx="2"/>' },
-    '3': { n: 3, label: '1 big + 2', cols: '2fr 1fr', rows: '1fr 1fr', d: '<rect x="2" y="2" width="18" height="22" rx="2"/><rect x="22" y="2" width="10" height="10" rx="2"/><rect x="22" y="14" width="10" height="10" rx="2"/>', big: true },
+    '3': { n: 3, label: '1 big + 2', cols: '2fr 1fr', rows: '1fr 1fr', d: '<rect x="2" y="2" width="18" height="22" rx="2"/><rect x="22" y="2" width="10" height="10" rx="2"/><rect x="22" y="14" width="10" height="10" rx="2"/>', big: 'grid-row:1/3' },
     '4': { n: 4, label: '4 grid', cols: '1fr 1fr', rows: '1fr 1fr', d: '<rect x="2" y="2" width="14" height="10" rx="2"/><rect x="18" y="2" width="14" height="10" rx="2"/><rect x="2" y="14" width="14" height="10" rx="2"/><rect x="18" y="14" width="14" height="10" rx="2"/>' },
     '4h': { n: 4, label: '4 in a row', cols: '1fr 1fr 1fr 1fr', rows: '1fr', d: '<rect x="2" y="2" width="6.5" height="22" rx="1.5"/><rect x="10" y="2" width="6.5" height="22" rx="1.5"/><rect x="18" y="2" width="6.5" height="22" rx="1.5"/><rect x="26" y="2" width="6.5" height="22" rx="1.5"/>' },
     '4v': { n: 4, label: '4 stacked', cols: '1fr', rows: '1fr 1fr 1fr 1fr', d: '<rect x="2" y="2" width="30" height="4.5" rx="1.5"/><rect x="2" y="8" width="30" height="4.5" rx="1.5"/><rect x="2" y="14" width="30" height="4.5" rx="1.5"/><rect x="2" y="20" width="30" height="4.5" rx="1.5"/>' },
@@ -31,17 +32,20 @@ const MC = (() => {
     if (!L || st.lay === '1') { pc.classList.remove('mc-on'); host.innerHTML = ''; btn && btn.classList.remove('on'); setTimeout(() => window.dispatchEvent(new Event('resize')), 50); return; }
     pc.classList.add('mc-on'); btn && btn.classList.add('on');
     host.style.gridTemplateColumns = L.cols; host.style.gridTemplateRows = L.rows;
-    host.innerHTML = st.panes.slice(0, L.n).map((p, i) => `<div class="mc-pane" data-i="${i}" ${L.big && i === 0 ? 'style="grid-row:1/3"' : ''}><div class="mc-h"><input value="${p.s}" spellcheck="false" title="Type a symbol and press Enter">${TFS.map(t => `<button class="mini ${p.tf === t ? 'on' : ''}" data-tf="${t}">${t}</button>`).join('')}<button class="mini x" data-x="1" title="Close this chart">x</button></div><iframe src="?solo=1&s=${encodeURIComponent(p.s)}&tf=${p.tf}"></iframe></div>`).join('');
+    st.panes.forEach(p => { p.s = realSym(p.s); });
+    host.innerHTML = st.panes.slice(0, L.n).map((p, i) => `<div class="mc-pane" data-i="${i}" ${L.big && i === 0 ? `style="${L.big}"` : ''}><div class="mc-h"><input value="${p.s}" spellcheck="false" title="Type a symbol and press Enter">${TFS.map(t => `<button class="mini ${p.tf === t ? 'on' : ''}" data-tf="${t}">${t}</button>`).join('')}<button class="mini x" data-x="1" title="Close this chart">x</button></div><iframe src="?solo=1&s=${encodeURIComponent(p.s)}&tf=${p.tf}"></iframe></div>`).join('');
     if (act >= L.n) act = 0; mark();
   }
+  // this chart is still starting: load only this one again with the new choice (the others stay as they are)
+  function reload(i) { const p = st.panes[i], f = document.querySelector(`.mc-pane[data-i="${i}"] iframe`); if (p && f) f.src = `?solo=1&s=${encodeURIComponent(p.s)}&tf=${p.tf}`; }
   function init() {
     document.getElementById('btn-layout').onclick = e => { e.stopPropagation(); menu(e.currentTarget); };
     const host = document.getElementById('mc');
     host.addEventListener('load', e => { const f = e.target, pn = f.closest && f.closest('.mc-pane'); if (!pn || f.tagName !== 'IFRAME') return; const i = +pn.dataset.i; const go = () => { if (act !== i) { act = i; mark(); } }; try { ['mousedown'].forEach(ev => f.contentWindow.document.addEventListener(ev, go, { passive: true, capture: true })); } catch (x) { } }, true);
     window.addEventListener('blur', () => { const f = document.activeElement; const pn = f && f.closest && f.closest('.mc-pane'); if (pn && +pn.dataset.i !== act) { act = +pn.dataset.i; mark(); } });
-    host.addEventListener('keydown', e => { const inp = e.target.closest('.mc-h input'); if (inp && e.key === 'Enter') { const pn = inp.closest('.mc-pane'), i = +pn.dataset.i, s = inp.value.toUpperCase().trim(); if (!s) return; st.panes[i].s = s; save(); try { pn.querySelector('iframe').contentWindow.setSymbol(s); } catch (x) { render(); } } });
+    host.addEventListener('keydown', e => { const inp = e.target.closest('.mc-h input'); if (inp && e.key === 'Enter') { const pn = inp.closest('.mc-pane'), i = +pn.dataset.i, s = realSym(inp.value); if (!s) return; inp.value = s; st.panes[i].s = s; save(); try { pn.querySelector('iframe').contentWindow.setSymbol(s); } catch (x) { reload(i); } } });
     host.addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; const pn = b.closest('.mc-pane'), i = +pn.dataset.i;
-      if (b.dataset.tf) { st.panes[i].tf = b.dataset.tf; save(); pn.querySelectorAll('[data-tf]').forEach(x => x.classList.toggle('on', x === b)); try { pn.querySelector('iframe').contentWindow.setTF(b.dataset.tf); } catch (x) { render(); } }
+      if (b.dataset.tf) { st.panes[i].tf = b.dataset.tf; save(); pn.querySelectorAll('[data-tf]').forEach(x => x.classList.toggle('on', x === b)); try { pn.querySelector('iframe').contentWindow.setTF(b.dataset.tf); } catch (x) { reload(i); } }
       else if (b.dataset.x) { st.panes.splice(i, 1); const n = st.panes.length; st.lay = n >= 4 ? '4' : n === 3 ? '3' : n === 2 ? '2h' : '1'; save(); render(); } });
     if (!document.body.classList.contains('solo')) render();
   }
@@ -50,7 +54,7 @@ const MC = (() => {
     if (st.lay === '1' || !document.getElementById('p-chart').classList.contains('mc-on') || window.__symSync) return false;
     const i = Math.min(act, st.panes.length - 1), pn = document.querySelector(`.mc-pane[data-i="${i}"]`); if (!pn || !st.panes[i]) return false;
     st.panes[i].s = s; save(); const inp = pn.querySelector('.mc-h input'); if (inp) inp.value = s;
-    try { pn.querySelector('iframe').contentWindow.setSymbol(s); } catch (x) { render(); } return true;
+    try { pn.querySelector('iframe').contentWindow.setSymbol(s); } catch (x) { reload(i); } return true;
   }
   return { init, setLayout, pcw, onTop };
 })();

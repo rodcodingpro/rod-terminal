@@ -535,10 +535,12 @@ const FX = (() => {
     let gd = null, rg = null;
     try { gd = await getGamma(sym); } catch (e) { }
     if (sym === S.sym) pushLevels(gd);                    // draw the gamma walls at once (do not wait for the slower range forecast)
+    if (SOLO && !PC.levelsOn()) return;                   // small charts: the slow range forecast only when LEVELS is on
     try { rg = await getRange(sym); } catch (e) { }
     if (sym === S.sym && rg) pushLevels(gd, rg);
   }
   async function strip() {
+    if (SOLO) return;
     const el = $('#sigbar'), sym = S.sym; let d;
     const und = undSym(); let rd = null, rgd = null; try { rd = await getRead(und); } catch (e) { }
     if (GAMMA_SYMS.has(sym)) { try { rgd = await getRange(sym); } catch (e) { } }
@@ -562,6 +564,7 @@ const FX = (() => {
     if (!onSymbol.first) { onSymbol.first = 1; setTimeout(go, /[?&]solo=/.test(location.search) ? 700 : 3500); } else go();
   }
   function init() {
+    PC.onLevels = () => refreshLevels();
     TABS.signals = () => signalsTab(); TABS.gamma = () => gammaTab(); TABS.vol = () => volTab();
     setInterval(() => { if (S.tab === 'vol' && !document.hidden) { const e = $('#vo-top'); if (e) e.innerHTML = ivMoveHtml() + volvolHtml(cache.vv && cache.vv.d); } }, 5000);
     WS.wire();
@@ -572,7 +575,7 @@ const FX = (() => {
     WS.set(WS.cur, true);
     const lb = $('#btn-levels'); if (lb) {
       const sync = () => lb.classList.toggle('on', APC().levelsOn());
-      lb.onclick = () => { const a = APC(); a.setLevels(a._st.levels, !a.levelsOn()); sync(); }; sync();
+      lb.onclick = () => { const a = APC(); a.setLevels(a._st.levels, !a.levelsOn()); if (a.levelsOn() && a.onLevels) a.onLevels(); sync(); }; sync();
     }
     setInterval(() => { if (!document.hidden) { strip(); refreshLevels(); } }, Math.max(30, SETTINGS.get().sigRefresh) * 1000);
     let gmPrev = !!SETTINGS.get().gmOverlay;

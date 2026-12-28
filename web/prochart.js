@@ -215,6 +215,11 @@ const PC = (() => {
   };
   const RP = st.rp = { on: false, picking: false, full: null, cut: 0, playing: false, speed: 1, timer: 0, key: '' };
   const saveInds = () => LS.set('qt.inds', st.inds);
+  // the same indicators on every chart (LAYOUT, second window): a change in one shows in the others right away
+  window.addEventListener('storage', e => {
+    if (e.key !== 'qt.inds' || !e.newValue || e.newValue === JSON.stringify(st.inds)) return;
+    try { const v = JSON.parse(e.newValue); if (!Array.isArray(v)) return; st.inds = v; recompute(); if (st.indEl && st.indEl.classList.contains('on')) buildIndPanel(st.indEl); } catch (x) { }
+  });
   const HIST = { u: [], r: [], last: null };
   const histPush = () => { const s = JSON.stringify(st.drawings); if (HIST.last == null) { HIST.last = s; return; } if (s === HIST.last) return; HIST.u.push(HIST.last); if (HIST.u.length > 100) HIST.u.shift(); HIST.r.length = 0; HIST.last = s; };
   const histGo = redo => { const from = redo ? HIST.r : HIST.u, to = redo ? HIST.u : HIST.r; if (!from.length) return; to.push(HIST.last); HIST.last = from.pop(); st.drawings = JSON.parse(HIST.last); st.sel = null; st.creating = null; if (st.meta.sym) LS.set('qt.draw.' + st.meta.sym, st.drawings); req(); };
@@ -348,7 +353,7 @@ const PC = (() => {
     if (O.lastLabel !== false) {
       tag(ctx, pw, yl, fmt(last, dec), lc, '#000', mainH);
       if (O.countdown !== false && st.meta.ivSec && yl > 0 && yl < mainH) {     // time left until this candle closes
-        const sec = st.meta.ivSec, now = Date.now() / 1000, rem = Math.max(0, Math.ceil(sec - ((now - d.t[n - 1]) % sec)));
+        const sec = st.meta.ivSec, now = Date.now() / 1000 - (st.lagSym === st.meta.sym && st.lag < 1800 ? st.lag : 0), rem = Math.max(0, Math.ceil(sec - (((now - d.t[n - 1]) % sec + sec) % sec)));
         const hh = Math.floor(rem / 3600), mm = Math.floor(rem % 3600 / 60), ss = rem % 60, p2 = x => String(x).padStart(2, '0');
         const txt = rem >= 86400 ? `${Math.floor(rem / 86400)}d ${p2(Math.floor(rem % 86400 / 3600))}h` : hh ? `${hh}:${p2(mm)}:${p2(ss)}` : `${p2(mm)}:${p2(ss)}`;
         ctx.globalAlpha = .82; ctx.fillStyle = lc; ctx.fillRect(pw + 1, yl + 9, 74, 15); ctx.globalAlpha = 1; ctx.fillStyle = '#000'; ctx.font = '10px ' + FONT.split(' ').slice(1).join(' ');
@@ -1259,31 +1264,18 @@ const PC = (() => {
     else if (st.view === v && v.end >= prevN - 1) v.end += d.c.length - prevN;   // was following the live edge
     st.view = v; recompute();
   }
-  // live tick: move the last candle with every price change. If the data is behind (Yahoo delay) and the current bar period has
-  // already ended, start a NEW live candle instead of stretching an old one. The live candle survives data refreshes.
+  // live tick: move the last candle with every price change. The live candle survives data refreshes.
   function pushBar(d, bt, o, h, l, c) {
     const n = d.c.length;
     for (const k of Object.keys(d)) { const a = d[k]; if (Array.isArray(a) && a.length === n && !['t', 'o', 'h', 'l', 'c', 'v'].includes(k)) a.push(a[n - 1]); }
     d.t.push(bt); d.o.push(o); d.h.push(h); d.l.push(l); d.c.push(c); d.v.push(0);
   }
-  // a bad print in the free data can make one candle's wick 5% long: cut wicks that are far longer than the body (short time frames only)
+  // bad prints are removed by the server (terminal/data.py), with rules that never change a closed candle later. Here: only impossible values.
   function cleanWicks(d, meta) {
     if (!meta.intraday || !d.o || !d.h || !d.l) return;
-    const n = d.c.length, med = a => { const b = a.slice().sort((x, y) => x - y); return b[b.length >> 1]; };
-    const rg = []; for (let i = Math.max(0, n - 120); i < n; i++) if (d.c[i] > 0) rg.push((d.h[i] - d.l[i]) / d.c[i]);
-    const tol = Math.min(0.02, Math.max(0.002, 5 * (rg.length ? med(rg) : 0)));   // a wick may be at most ~4x the normal candle range
-    const nrs = []; for (let i = Math.max(1, n - 120); i < n; i++) if (d.c[i] > 0 && d.c[i - 1] > 0) nrs.push(Math.abs(d.c[i] / d.c[i - 1] - 1));
-    nrs.sort((a, b) => a - b); const thr = Math.min(0.004, Math.max(0.0015, 12 * (nrs.length > 14 ? nrs[nrs.length >> 1] : 0.0003)));
-    for (let i = 1; i < n - 1; i++) {   // one bar that jumps away from both neighbours while the neighbours agree with each other = a bad print
-      const a = d.c[i - 1], b = d.c[i], c2 = d.c[i + 1];
-      if (a > 0 && b > 0 && c2 > 0 && Math.abs(b / a - 1) > thr && Math.abs(b / c2 - 1) > thr && Math.abs(a / c2 - 1) < thr / 2) { d.o[i] = d.h[i] = d.l[i] = d.c[i] = a; }
-    }
-    for (let i = 0; i < n; i++) {
-      const w = d.c.slice(Math.max(0, i - 6), Math.min(n, i + 7)), m = med(w);
-      if (!(d.c[i] > 0) || Math.abs(d.c[i] / m - 1) > 0.03) { const f = i > 0 ? d.c[i - 1] : m; d.o[i] = d.h[i] = d.l[i] = d.c[i] = f; continue; }   // whole candle at a wrong price: flat at the previous close
-      for (const k of ['o', 'h', 'l']) if (!(d[k][i] > 0) || Math.abs(d[k][i] / m - 1) > 0.03) d[k][i] = d.c[i];
-      const hi = Math.max(d.o[i], d.c[i]), lo = Math.min(d.o[i], d.c[i]);
-      if (d.h[i] > hi * (1 + tol)) d.h[i] = hi * (1 + tol); if (d.l[i] < lo * (1 - tol)) d.l[i] = lo * (1 - tol);
+    for (let i = 0; i < d.c.length; i++) {
+      if (!(d.c[i] > 0)) { d.o[i] = d.h[i] = d.l[i] = d.c[i] = i ? d.c[i - 1] : d.o[i]; continue; }
+      for (const k of ['o', 'h', 'l']) if (!(d[k][i] > 0)) d[k][i] = d.c[i];
     }
   }
   // how much this market normally moves from one bar to the next (median of the last 60 bars): the bad-price limits follow it
@@ -1291,46 +1283,54 @@ const PC = (() => {
     const n = d.c.length, r = []; for (let i = Math.max(1, n - 60); i < n; i++) if (d.c[i] > 0 && d.c[i - 1] > 0) r.push(Math.abs(d.c[i] / d.c[i - 1] - 1));
     r.sort((a, b) => a - b); st.nr = r.length >= 15 ? r[r.length >> 1] : 0.0003;
   }
+  const tkey = () => st.meta.sym + '|' + st.meta.iv;
+  // new data arrived: put back what the live price already showed and the data does not have yet
   function reapplyLive() {
-    const L = st.live, d = st.d; if (!L) return;
-    if (L.key !== st.meta.sym + '|' + st.meta.iv || L.t <= d.t[d.t.length - 1]) { st.live = null; return; }
-    pushBar(d, L.t, L.o, L.h, L.l, L.c);
+    const L = st.live, P = st.shut, d = st.d, key = tkey(), n = d.t.length - 1;
+    const keep = (i, x) => { d.c[i] = x.c; d.h[i] = Math.max(d.h[i], x.h); d.l[i] = Math.min(d.l[i], x.l); };
+    if (P) { if (P.key === key && P.t === d.t[n]) keep(n, P); else if (P.key !== key || P.t < d.t[n]) st.shut = null; }   // just closed here, still open in this (older) answer
+    if (!L) return;
+    if (L.key !== key || L.t < d.t[n]) { st.live = null; return; }
+    if (L.t === d.t[n]) keep(n, L); else pushBar(d, L.t, L.o, L.h, L.l, L.c);
   }
-  // start a new candle when the clock passes the end of the current one (even if the price did not change)
-  function roll(p) {
-    const d = st.d, i = d.c.length - 1, sec = (st.meta && st.meta.ivSec) || 0, now = Date.now() / 1000;
-    if (!(sec && sec < 86400 && st.meta.intraday)) return false;
-    const gap = now - d.t[i]; if (gap < sec) return false;
-    if (gap > 3 * sec && now - (st.lastMove || 0) > Math.max(180, 3 * sec)) return 'stale';   // bars are behind AND the price is not moving (market closed): leave the candles alone
+  // A new candle starts only when a price with a LATER MARKET TIME arrives. Free futures data is about 10 minutes late:
+  // using the clock of this computer put late prices in the wrong candle, and closed candles then changed.
+  function roll(p, pt) {
+    const d = st.d, i = d.c.length - 1, sec = (st.meta && st.meta.ivSec) || 0;
+    if (!(sec && sec < 86400 && st.meta.intraday)) return;
+    const gap = pt - d.t[i]; if (gap < sec) return;
+    if (st.tw && st.tw.d === d) { const v = st.tw.to; d.c[i] = v; d.h[i] = Math.max(d.h[i], v); d.l[i] = Math.min(d.l[i], v); }   // the closed candle ends at its last real price
+    st.shut = { key: tkey(), t: d.t[i], h: d.h[i], l: d.l[i], c: d.c[i] };
     const bt = d.t[i] + Math.floor(gap / sec) * sec, o = gap > 3 * sec ? p : d.c[i];   // after a data gap the new candle opens at today's price, it does not stretch from the old close
-    st.live = { key: st.meta.sym + '|' + st.meta.iv, t: bt, o, h: Math.max(o, p), l: Math.min(o, p), c: o };
+    st.live = { key: tkey(), t: bt, o, h: Math.max(o, p), l: Math.min(o, p), c: p };
     pushBar(d, bt, o, st.live.h, st.live.l, o); st.tw = null;
     if (st.view && st.view.end >= i - 1) st.view.end++;
-    st.dt = dtMed(); try { recompute(); } catch (e) { } return true;
+    st.dt = dtMed(); try { recompute(); } catch (e) { }
   }
   // the last candle glides to the new price (about 0.3 s), so it keeps moving between data updates
   function glide(ts) {
     const w = st.tw, d = st.d; if (!w || !d || d !== w.d) { st.tw = null; return; }
     const i = d.c.length - 1, k = Math.min(1, (ts - w.t0) / w.dur), e = 1 - Math.pow(1 - k, 3), v = k >= 1 ? w.to : w.from + (w.to - w.from) * e;
     d.c[i] = v; if (d.h && v > d.h[i]) d.h[i] = v; if (d.l && v < d.l[i]) d.l[i] = v;
-    if (st.live && st.live.t === d.t[i]) { st.live.c = v; st.live.h = Math.max(st.live.h, v); st.live.l = Math.min(st.live.l, v); }
     try { st.ha = heikin(d); } catch (e2) { } req();
     if (k < 1) requestAnimationFrame(glide); else st.tw = null;
   }
   const isDailyIv = iv => /^(1d|1w|1wk|1mo|d|w)/i.test(String(iv || ''));
-  function tick(p) {
-    const d = st.d; if (!d || RP.on || !(p > 0) || !d.c.length) return;
-    if (st.lastP !== undefined && st.lastP !== p) st.lastMove = Date.now() / 1000;
-    const key = st.meta.sym + '|' + st.meta.iv, ref = (st.lastP && st.lastPSym === key) ? st.lastP : d.c[d.c.length - 1];
+  function tick(p, pt) {   // pt = the market time of this price (seconds)
+    const d = st.d; if (!d || RP.on || !(p > 0) || !(pt > 0) || !d.c.length) return;
+    const key = tkey(), ref = (st.lastP && st.lastPSym === key) ? st.lastP : d.c[d.c.length - 1];
+    if (st.lagSym !== st.meta.sym) { st.lagSym = st.meta.sym; st.lag = Infinity; }
+    st.lag = Math.min(st.lag, Math.max(0, Date.now() / 1000 - pt));   // how late this feed is
+    const lastT = d.t[d.t.length - 1]; if (pt < lastT || (st.meta.ivSec === 86400 && pt - lastT >= 86400)) return;   // older than the candle on screen, or a new day that has no candle yet
     const lim = isDailyIv(st.meta.iv) ? 0.03 : Math.min(0.006, Math.max(0.0025, 15 * (st.nr || 0.0003)));
     if (ref > 0 && Math.abs(p / ref - 1) > lim && (st.bad = (st.bad || 0) + 1) < 6) return;   // crazy price: ignore it unless it repeats 6 times in a row (a real jump repeats)
-    st.bad = 0;
-    st.lastP = p; st.lastPSym = st.meta.sym + '|' + st.meta.iv;
-    const r = roll(p); if (r === 'stale') return;
-    const i = d.c.length - 1, from = d.c[i]; if (from === p && !st.tw) return;
+    st.bad = 0; st.lastP = p; st.lastPSym = key;
+    roll(p, pt);
+    const i = d.c.length - 1, L = st.live, from = d.c[i];
+    if (L && L.key === key && L.t === d.t[i]) { L.c = p; L.h = Math.max(L.h, p); L.l = Math.min(L.l, p); } else st.live = { key, t: d.t[i], o: d.o[i], h: p, l: p, c: p };
+    if (from === p && !st.tw) return;
     const run = !!st.tw; st.tw = { d, from, to: p, t0: performance.now(), dur: 320 };
     if (!run) requestAnimationFrame(glide);
   }
-  setInterval(() => { if (st.d && st.lastP && !RP.on && st.lastPSym === st.meta.sym + '|' + st.meta.iv && roll(st.lastP) === true) req(); }, 250);
   return { init, set, tick, replay: () => (RP.on || RP.picking ? exitReplay() : startPick()), replayOn: () => RP.on || RP.picking, redraw: req, setExternal: x => { st.ext = x || {}; req(); }, addDrawing: dr => add(dr), setLevels: (l, on) => { st.levels = l || []; if (on !== undefined) { st.showLevels = on; LS.set('qt.levels2', on); } req(); }, setGamma: g => { st.gex = g; req(); }, levelsOn: () => st.showLevels, getDrawings: () => st.drawings, toggleIndicators: () => { const el = st.indEl, r = st.cv ? st.cv.getBoundingClientRect() : null; if (r) { el.style.setProperty('--ipx', Math.round(r.left + 52) + 'px'); const tp = Math.round(Math.max(52, r.top + 8)); el.style.top = tp + 'px'; el.style.maxHeight = Math.max(320, innerHeight - tp - 14) + 'px'; } const sv = LS.get('qt.ip', null); if (sv) { el.style.left = Math.max(0, Math.min(innerWidth - 120, sv.x)) + 'px'; el.style.top = Math.max(0, Math.min(innerHeight - 60, sv.y)) + 'px'; el.style.width = Math.min(innerWidth - 10, sv.w) + 'px'; el.style.height = Math.min(innerHeight - 10, sv.h) + 'px'; el.style.maxHeight = 'none'; } else { el.style.maxHeight = ''; } if (!el._ro) { el._ro = 1; let t; new ResizeObserver(() => { clearTimeout(t); t = setTimeout(() => { if (el.classList.contains('on')) savePos(); }, 250); }).observe(el); } el.classList.toggle('on'); buildIndPanel(el); }, goLatest: () => goLatest(true), KINDS, _st: st };
 })();

@@ -8,18 +8,56 @@ const PV = { 'NQ=F': 20, 'MNQ=F': 2, 'ES=F': 50, 'MES=F': 5, 'YM=F': 5, 'RTY=F':
 const dec = s => s.includes('=X') ? (s.includes('JPY') ? 3 : 5) : 2;          // forex: 5 decimals (JPY pairs 3)
 const px = (s, v) => { if (v == null || !isFinite(v)) return '—'; if (s && s.includes('=X')) return v.toFixed(dec(s)); if (s && s.endsWith('-USD') && Math.abs(v) < 10) return v.toFixed(Math.abs(v) < 1 ? 5 : 4); return fmt(v); };
 
-let _fails = 0;
-function dataOk(ok) {          // red banner when the data source stops answering
-  _fails = ok ? 0 : _fails + 1;
-  let b = document.getElementById('stale-bar');
-  if (!b && !ok) { b = document.createElement('div'); b.id = 'stale-bar'; b.textContent = 'DATA NOT UPDATING — the data source (Yahoo) is not answering. Numbers on screen may be old.'; document.body.appendChild(b); }
-  if (b) b.style.display = _fails >= 3 ? 'block' : 'none';
+// the names people type -> the names Yahoo uses (an index needs ^ in front)
+const SYM_ALIAS = { NDX: '^NDX', NAS100: '^NDX', US100: '^NDX', IXIC: '^IXIC', SPX: '^GSPC', SP500: '^GSPC', US500: '^GSPC', GSPC: '^GSPC', DJI: '^DJI', DJIA: '^DJI', US30: '^DJI', RUT: '^RUT', VIX: '^VIX', VXN: '^VXN', TNX: '^TNX', DXY: 'DX-Y.NYB', NQ: 'NQ=F', MNQ: 'MNQ=F', MES: 'MES=F', RTY: 'RTY=F' };
+const realSym = s => {
+  s = String(s || '').toUpperCase().trim(); if (SYM_ALIAS[s]) return SYM_ALIAS[s];
+  let m = s.match(/^(NQ|MNQ|ES|MES|YM|RTY|GC|CL)1!$/); if (m) return m[1] + '=F';
+  m = s.match(/^(BTC|ETH|SOL|XRP|DOGE|BNB|ADA)USDT?$/); if (m) return m[1] + '-USD';
+  return /^(EUR|GBP|AUD|NZD|USD)(USD|EUR|GBP|JPY|CHF|CAD|AUD|NZD)$/.test(s) && s.slice(0, 3) !== s.slice(3) ? s + '=X' : s;
+};
+let _fails = 0, _bad = '', _probeT = 0;
+function staleBar(txt) {
+  let b = document.getElementById('stale-bar'); if (!b && !txt) return;
+  if (!b) { b = document.createElement('div'); b.id = 'stale-bar'; document.body.appendChild(b); }
+  if (txt) b.textContent = txt; b.style.display = txt ? 'block' : 'none';
 }
+const badText = s => `${s} was not found. Check the spelling, or pick it from the search list.`;
+async function dataOk(ok) {     // red banner when prices stop: first find out if it is the data source or only this symbol
+  _fails = ok ? 0 : _fails + 1;
+  if (_fails < 3) { if (ok && !_bad) staleBar(''); return; }
+  if (_bad || Date.now() - _probeT < 10000) return; _probeT = Date.now();
+  const sym = S.sym, ask = s => fetch('/api/quote?book=0&s=' + encodeURIComponent(s)).then(r => r.json()).catch(() => ({ error: 'no answer' }));
+  const [other, own] = await Promise.all([ask(sym === 'NQ=F' ? 'ES=F' : 'NQ=F'), ask(sym)]);
+  if (sym !== S.sym) return;
+  if (!own.error && own.last > 0) return;                       // this symbol is fine: some other request failed
+  if (other.error || !(other.last > 0)) { staleBar('DATA NOT UPDATING: the data source (Yahoo) is not answering. Numbers on screen may be old.'); return; }
+  _bad = sym; staleBar(own.last > 0 ? `No new prices for ${sym} right now. Trying again by itself.` : badText(sym));
+}
+// a small chart of a LAYOUT: only the chart, its live price and its gamma levels. No tabs, news, watchlist or order book.
+const SOLO = /[?&]solo=/.test(location.search) && !/[?&]tab=/.test(location.search);
+// The browser sends at most 6 requests at a time, shared by ALL charts on the screen. Candles go first, then live prices; slow work waits.
+const GATE = (() => {
+  try { if (window.parent !== window && window.parent.__gate) return window.parent.__gate; } catch (e) { }
+  const MAX = [6, 3, 3], run = new Set(), wait = [], kind = p => /^bars/.test(p) ? 0 : /^quote\?/.test(p) ? 1 : 2, gone = j => { try { return j.w.closed || j.w.document !== j.doc; } catch (e) { return true; } };
+  const next = () => {
+    for (let lv = 0; lv < 3; lv++) for (let i = 0; i < wait.length && run.size < 6; i++) {
+      const j = wait[i]; if (j.lv !== lv) continue;
+      const act = [...run]; if (act.filter(x => x.lv === lv).length >= MAX[lv] || (j.slow && act.some(x => x.slow))) continue;
+      wait.splice(i--, 1); if (gone(j)) continue;
+      run.add(j); j.t = Date.now(); const end = () => { if (run.delete(j)) next(); };
+      try { j.fn().then(v => { end(); j.ok(v); }, e => { end(); j.no(e); }); } catch (e) { end(); j.no(e); }
+    }
+  };
+  setInterval(() => { let n = 0; for (const j of [...run]) if (gone(j) || Date.now() - j.t > 100000) { run.delete(j); n++; } if (n) next(); }, 1500);   // a chart that was closed gives its place back
+  return window.__gate = { add: (w, path, fn) => new Promise((ok, no) => { wait.push({ w, doc: w.document, fn, ok, no, lv: kind(path), slow: /^exprange/.test(path) }); next(); }) };
+})();
 const _inflight = {};
 function api(path) {            // same request already running -> share it (no pile-up on a slow connection)
   if (_inflight[path]) return _inflight[path];
-  const ctl = new AbortController(), to = setTimeout(() => ctl.abort(), 90000);
-  const p = (async () => {
+  const ctl = new AbortController(); let to = 0;
+  const p = GATE.add(window, path, async () => {
+    to = setTimeout(() => ctl.abort(), 90000);
     const r = await fetch('/api/' + path, { signal: ctl.signal });
     const j = await r.json();
     if (r.ok && window.BOOT) BOOT.mark('srv');
@@ -27,7 +65,7 @@ function api(path) {            // same request already running -> share it (no 
     if (!r.ok || j.error) throw new Error(j.error || r.status);
     dataOk(true);
     return j;
-  })().catch(e => { if (!/^(DEMO|401)/.test(String(e.message))) dataOk(false); throw e; }).finally(() => { clearTimeout(to); delete _inflight[path]; });
+  }).catch(e => { if (!/^(DEMO|401)/.test(String(e.message))) dataOk(false); throw e; }).finally(() => { clearTimeout(to); delete _inflight[path]; });
   return _inflight[path] = p;
 }
 const isDaily = iv => /(d|wk|mo)$/.test(iv);
@@ -130,7 +168,7 @@ function renderWLTabs() {
   });
 }
 function wlAdd(sym) {
-  const l = WL.lists[WL.active]; sym = sym.toUpperCase();
+  const l = WL.lists[WL.active]; sym = realSym(sym);
   if (l.includes(sym)) { UI.toast(`${sym} is already in ${WL.active}`, 'info'); return; }
   l.push(sym); wlSave(); renderWLTabs(); renderWatch(); watch(); UI.toast(`Added <b>${sym}</b> to ${WL.active}`, 'ok');
 }
@@ -224,6 +262,7 @@ function attachSearch(input, onPick, opts = {}) {
     else if (e.key === 'ArrowUp') { sel = Math.max(0, sel - 1); show(); e.preventDefault(); }
     else if (e.key === 'Enter') {
       e.preventDefault(); const typed = input.value.trim().toUpperCase(); if (!typed && sel < 0) return;
+      if (sel < 0 && realSym(typed) !== typed) { pick(realSym(typed)); return; }
       const exact = items.find(x => x.symbol.toUpperCase() === typed);
       pick(sel >= 0 && items[sel] ? items[sel].symbol : exact ? exact.symbol : items.length && !/[=^.\-]/.test(typed) ? items[0].symbol : typed);
     }
@@ -278,18 +317,25 @@ function tfMenu(open) {
 }
 
 // ------------------------------------------------------------------ chart
+function chartWait(on) {   // "loading" sign when a new symbol or time frame takes a moment
+  clearTimeout(chartWait.t); const host = $('#c-main').parentElement; let el = $('#c-wait');
+  if (!on) { if (el) el.style.display = 'none'; return; }
+  chartWait.t = setTimeout(() => { if (!el) { el = document.createElement('div'); el.id = 'c-wait'; host.appendChild(el); } el.textContent = `Loading ${S.sym} ${tfLabel(S.iv)}...`; el.style.display = 'block'; }, 250);
+}
 async function chart() {
-  const k0 = S.sym + '|' + S.iv + '|' + S.period;
+  const k0 = S.sym + '|' + S.iv + '|' + S.period, onScreen = () => { const m = PC._st.meta; return m.sym + '|' + m.iv + '|' + m.period === k0; };
+  if (!onScreen()) chartWait(true);
   try {
     const d = await api(`bars?s=${encodeURIComponent(S.sym)}&interval=${S.iv}&period=${S.period}`);
     if (k0 !== S.sym + '|' + S.iv + '|' + S.period) return;      // symbol/timeframe changed while loading: drop the old answer
     const intraday = !isDaily(S.iv);
-    PC.set(d, { sym: S.sym, iv: S.iv, period: S.period, intraday, dec: dec(S.sym), xlabel: nyTime, pointValue: PV[S.sym], ivSec: tfMinutes(S.iv) * 60 });
+    PC.set(d, { sym: S.sym, iv: S.iv, period: S.period, intraday, dec: dec(S.sym), xlabel: nyTime, pointValue: PV[S.sym], ivSec: tfMinutes(S.iv) * 60 }); chartWait(false);
     if (window.BOOT && d.c && d.c.length) BOOT.mark('chart');
     const last = d.c.at(-1), vw = d.vwap ? d.vwap.at(-1) : null, ageMin = d.t.length ? (Date.now() / 1000 - d.t.at(-1)) / 60 : 0;
-    const tzn = (tz() || '').split('/').pop().replace('_', ' '), stale = intraday && ageMin > 20 ? ` · <span class="down">last data ${ageMin >= 120 ? Math.round(ageMin / 60) + ' h' : Math.round(ageMin) + ' min'} ago</span>` : '';
+    const tzn = (tz() || '').split('/').pop().replace('_', ' '), stale = intraday && ageMin > 20 ? ` · <span class="down">last data ${ageMin >= 120 ? Math.round(ageMin / 60) + ' h' : Math.round(ageMin) + ' min'} ago</span>` : intraday && PC._st.lagSym === S.sym && PC._st.lag > 90 && PC._st.lag < 1800 ? ` · <span class="amber" title="Free Yahoo data: this market arrives late. The candles use the real market time.">prices ${Math.round(PC._st.lag / 60)} min late</span>` : '';
     $('#chart-sub').innerHTML = (intraday && vw ? `${S.iv} · ${d.c.length} bars · price ${last >= vw ? '<span class="up">ABOVE</span>' : '<span class="down">BELOW</span>'} session VWAP ${fmt(vw)} (${((last / vw - 1) * 100).toFixed(2)}%)` : `${S.iv} · ${d.c.length} bars`) + stale + (intraday ? ` · times: ${tzn}` : '');
-  } catch (e) { if (k0 === S.sym + '|' + S.iv + '|' + S.period) $('#chart-sub').innerHTML = '<span class="amber">No fresh data from Yahoo right now: showing the last real chart, retrying automatically.</span>'; }
+  } catch (e) { if (k0 === S.sym + '|' + S.iv + '|' + S.period && !onScreen()) { if (_bad === S.sym) chartWait(false); setTimeout(() => { if (k0 === S.sym + '|' + S.iv + '|' + S.period && !onScreen()) chart(); }, 2000); }   // the new chart did not come: ask again soon
+    if (k0 === S.sym + '|' + S.iv + '|' + S.period) $('#chart-sub').innerHTML = _bad === S.sym ? '<span class="amber">No data for this symbol.</span>' : '<span class="amber">No fresh data from Yahoo right now: showing the last real chart, retrying automatically.</span>'; }
 }
 
 // ------------------------------------------------------------------ quote + DOM
@@ -300,11 +346,12 @@ async function quote() {
     const qs = S.sym;
     const q = await api('quote?s=' + encodeURIComponent(qs));
     if (qs !== S.sym) return;   // the symbol changed while waiting: this price belongs to the OLD asset, never draw it
+    if (q && !q.error && q.last > 0 && _bad) { _bad = ''; staleBar(''); }
     if (!q || q.error || !(q.last > 0)) return;   // the data source failed: keep the last real numbers (never show the fake fallback price)
     // yesterday's close sent as the live price (a sudden jump to exactly that number): ignore it, for the chart and for paper trading
     if (quote.sym === qs && quote.p > 0 && q.last === q.prev_close && Math.abs(q.last / quote.p - 1) > .001) return;
     quote.sym = qs; quote.p = q.last;
-    if (q && q.last > 0 && !q.error) { try { PC.tick(q.last); } catch (e) { } try { FLOW.tick(q.last); } catch (e) { } }
+    if (q && q.last > 0 && !q.error) { try { if (PC._st.meta.sym === qs) PC.tick(q.last, q.demo ? Date.now() / 1000 : q.time); } catch (e) { } try { FLOW.tick(q.last, q.demo ? 0 : q.time); } catch (e) { } }
     if (window.PAPER) PAPER.feed(S.sym, q.last);
     noteTick(S.sym, q.last); if (S.quotes[S.sym]) { Object.assign(S.quotes[S.sym], { last: q.last, change: q.change, change_pct: q.change_pct }); tickCell(S.sym); }
     $('#quote').innerHTML = `<div class="last ${tickCls(S.sym)}">${px(q.symbol, q.last)}</div>
@@ -468,16 +515,16 @@ async function openTab(t) {
   if (typeof WS !== 'undefined' && WS.cur !== 'world' && !WS.has(t)) WS.set(WS.of(t), true);
   document.body.classList.remove('tab-sw'); void document.body.offsetWidth; document.body.classList.add('tab-sw'); clearTimeout(openTab._t); openTab._t = setTimeout(() => document.body.classList.remove('tab-sw'), 260); S.tab = t; document.body.dataset.tab = t; if (typeof WS !== 'undefined') WS.applyLayout(t); $$('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === t)); $$('.tab').forEach(x => x.classList.toggle('on', x.id === 'tab-' + t));
   $('#tab-note').textContent = '';
-  if (typeof TABS[t] !== "function") return;
+  if (typeof TABS[t] !== "function" || SOLO) return;
   try { await TABS[t](); } catch (e) { $('#tab-note').textContent = 'error: ' + e.message; console.error(e); }
   if (['mc', 'var', 'qa'].includes(t)) setTimeout(() => { const b = document.querySelector('#tab-' + t + ' .lb-go'); const k = t + '|' + S.sym; if (b && openTab._auto !== k) { openTab._auto = k; b.click(); } }, 350);   // Quant tabs run by themselves
   if (window.BOOT && !openTab._first) { openTab._first = 1; BOOT.mark('view'); }
 }
 function userSymbol(s) { setSymbol(s); try { if (typeof MC !== 'undefined' && MC.onTop) MC.onTop(S.sym); } catch (e) { } }
 function setSymbol(s) {
-  S.sym = s.toUpperCase().trim(); if (window.PAPER) PAPER.renderTicket(); $('#symbol').value = S.sym; $('#chart-title').innerHTML = LOGOS.html(S.sym, 22) + `<span>${S.sym}</span><small class="ct-name">${LOGOS.name(S.sym)}</small>`; document.title = `${S.sym} · Rod`;
+  S.sym = realSym(s); _bad = ''; _fails = 0; _probeT = 0; staleBar(''); if (window.PAPER) PAPER.renderTicket(); $('#symbol').value = S.sym; $('#chart-title').innerHTML = LOGOS.html(S.sym, 22) + `<span>${S.sym}</span><small class="ct-name">${LOGOS.name(S.sym)}</small>`; document.title = `${S.sym} · Rod`;
   $$('#watch tr').forEach(tr => tr.classList.toggle('sel', tr.dataset.s === S.sym));
-  renderWatch(); chart(); quote(); dom(); if (!['surf', 'var', 'port', 'lat', 'pay', 'gbm', 'rt', 'chain', 'qa'].includes(S.tab)) openTab(S.tab); if (S.tab === 'chain' && !$('#ch-sym').value) { CH.exp = 0; chainTab(); } if (S.tab === 'qa') qaTab();
+  renderWatch(); chart(); quote(); if (!SOLO) dom(); if (!['surf', 'var', 'port', 'lat', 'pay', 'gbm', 'rt', 'chain', 'qa'].includes(S.tab)) openTab(S.tab); if (S.tab === 'chain' && !$('#ch-sym').value) { CH.exp = 0; chainTab(); } if (S.tab === 'qa') qaTab();
   if (window.FUTURES) FUTURES.onSymbol();
 }
 if ($('#go')) $('#go').onclick = () => userSymbol($('#symbol').value);
@@ -548,12 +595,11 @@ window.addEventListener('keydown', e => { if (e.key === 'Escape' && document.bod
   setInterval(() => { const t = PAPER.totals(), a = PAPER.account; $('#paper-badge').innerHTML = `<span class="pb-ic">${IC('briefcase',13)}</span> <b class="${t.eq >= a.start ? 'up' : 'down'}">$${t.eq.toLocaleString('en-US', { maximumFractionDigits: 0 })}</b> <span class="${t.unreal >= 0 ? 'up' : 'down'}">${t.unreal >= 0 ? '+' : ''}${t.unreal.toFixed(0)}</span>`; }, 1000);
   $('#paper-badge').onclick = () => { WS.showTabs(); openTab('paper'); };
   clocks(); setInterval(clocks, 1000);
-  SP(40); status(); setInterval(status, 5000); SP(65);
-  watch(); setInterval(watch, 4000); SP(90);
+  SP(40); if (!SOLO) { status(); setInterval(status, 5000); watch(); setInterval(watch, 4000); } SP(90);
   setSymbol(new URLSearchParams(location.search).get('s') || 'NQ=F');
-  (function qloop() { quote().finally(() => setTimeout(qloop, (window.PAPER && PAPER.fast && PAPER.fast()) ? 450 : 1000)); })(); setInterval(dom, 3000);
+  (function qloop() { quote().finally(() => setTimeout(qloop, (window.PAPER && PAPER.fast && PAPER.fast()) ? 450 : 1000)); })(); if (!SOLO) setInterval(dom, 3000);
   setInterval(() => { if (!isDaily(S.iv)) chart(); }, 8000);
-  news(); setInterval(() => { if (S.tab === 'news') news(); }, 45000);
+  if (!SOLO) { news(); setInterval(() => { if (S.tab === 'news') news(); }, 45000); }
   const t = new URLSearchParams(location.search).get('tab'); { if (t) setTimeout(() => openTab(t), 0); else setTimeout(() => { const f = typeof WS !== 'undefined' ? WS.first() : null; if (f) openTab(f); else if (window.BOOT) BOOT.mark('view'); }, 0); };
   SP(100);
 })();
@@ -563,7 +609,7 @@ window.addEventListener('keydown', e => { if (e.key === 'Escape' && document.bod
 
 // automatic updates: the app downloads new versions by itself (see terminal/updater.py); here we only tell the user
 (function () {
-  let n = 0;
+  if (SOLO) return; let n = 0;
   const t = setInterval(async () => {
     if (++n > 40) return clearInterval(t);
     try {

@@ -663,9 +663,10 @@ const FLOW = (() => {
   }
   function init() { TABS.fp = () => open('fp'); TABS.hm = () => open('hm'); }
   // live tick: every price change moves the current Bookmap line / DOM centre right away (estimated mode)
-  function tick(p) {
+  function tick(p, pt) {
     if (!(p > 0) || R.src !== 'est' || !R.cols || !R.cols.length) return;
     const cl = R.cols[R.cols.length - 1]; if (cl.c === p) return;
+    if (pt && (pt * 1000 < cl.t || pt * 1000 >= cl.t + 60000)) return;   // this price belongs to another minute: never change a closed one
     cl.c = p; cl.mid = p; cl.h = Math.max(cl.h, p); cl.l = Math.min(cl.l, p); R.last = p;
     if (R.book) { const all = [...R.book.b, ...R.book.a]; R.book = { b: all.filter(x => x[0] <= p).sort((a, b) => b[0] - a[0]), a: all.filter(x => x[0] > p).sort((a, b) => a[0] - b[0]) }; }
   }
