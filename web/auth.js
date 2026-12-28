@@ -1,7 +1,7 @@
 // Log in / sign up screen, profile button and "Your account" page.
 const AUTH = (() => {
   const E = s => document.getElementById(s);
-  let me = null, user = null, resolve, gcfg = null;
+  let me = null, user = null, resolve;
   const post = async (act, body) => {
     const r = await fetch('/api/auth/' + act, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) });
     const j = await r.json().catch(() => ({ error: 'No answer from the server.' }));
@@ -28,13 +28,13 @@ const AUTH = (() => {
     const tabs = (m === 'login' || m === 'signup') ? `<div class="au-tabs"><button data-m="login" class="${m === 'login' ? 'on' : ''}">Log in</button><button data-m="signup" class="${m === 'signup' ? 'on' : ''}">Sign up</button></div>` : '';
     const google = (m === 'login' || m === 'signup') ? `<div class="au-or"><span>or</span></div><div id="au-google"></div>` : '';
     let body = '';
-    if (m === 'login') body = f('email', 'E-mail', 'email', 'you@email.com', 'autocomplete="username" name="username"') + f('pw', 'Password', 'password', 'Your password', 'autocomplete="current-password" name="password"') + `<button class="au-go" id="au-go">Log in</button><a class="au-link" data-m="forgot">Forgot your password?</a>`;
-    if (m === 'signup') body = f('email', 'E-mail', 'email', 'you@email.com', 'autocomplete="username" name="username"') + f('pw', 'Password (8+ characters)', 'password', 'Choose a password', 'autocomplete="new-password" name="password"') + `<button class="au-go" id="au-go">Create account</button><div class="au-small">We send a 6-digit code to your e-mail to check it is yours.</div>`;
+    if (m === 'login') body = `<h3>Welcome back</h3><div class="au-small">Log in to open your terminal.</div>` + f('email', 'E-mail', 'email', 'you@email.com', 'autocomplete="username" name="username"') + f('pw', 'Password', 'password', 'Your password', 'autocomplete="current-password" name="password"') + `<button class="au-go" id="au-go">Log in</button><a class="au-link" data-m="forgot">Forgot your password?</a>`;
+    if (m === 'signup') body = `<h3>Create your account</h3><div class="au-small">We send a 6-digit code to your e-mail to check it is yours.</div>` + f('email', 'E-mail', 'email', 'you@email.com', 'autocomplete="username" name="username"') + f('pw', 'Password (8+ characters)', 'password', 'Choose a password', 'autocomplete="new-password" name="password"') + `<button class="au-go" id="au-go">Create account</button>`;
     if (m === 'verify') body = `<h3>Check your e-mail</h3><div class="au-small">We sent a 6-digit code to <b>${st.email}</b>.</div>` + f('code', 'Code', 'text', '123456', 'inputmode="numeric" maxlength="6" autocomplete="one-time-code"') + `<button class="au-go" id="au-go">Confirm</button><a class="au-link" id="au-resend">Send the code again</a><a class="au-link" data-m="login">Back</a>`;
     if (m === 'saved') body = `<h3>Account confirmed</h3><div class="au-small">Do you want to save your e-mail and password on this computer, so the next log in is faster?</div><button class="au-go" id="au-save">Yes, save them</button><button class="au-ghost" id="au-nosave">No, thanks</button>`;
     if (m === 'forgot') body = `<h3>Forgot password</h3><div class="au-small">Write your e-mail. We send you a code.</div>` + f('email', 'E-mail', 'email', 'you@email.com') + `<button class="au-go" id="au-go">Send code</button><a class="au-link" data-m="login">Back</a>`;
     if (m === 'reset') body = `<h3>New password</h3><div class="au-small">Code sent to <b>${st.email}</b>.</div>` + f('code', 'Code', 'text', '123456', 'inputmode="numeric" maxlength="6"') + f('pw', 'New password (8+ characters)', 'password', 'New password', 'autocomplete="new-password"') + `<button class="au-go" id="au-go">Save password</button><a class="au-link" data-m="login">Back</a>`;
-    return `<div class="au-card"><img src="logo.svg" class="au-logo" alt="">${tabs}<div class="au-note ${st.err ? 'err' : ''}" id="au-note">${st.note || ''}</div><form id="au-form">${body}</form>${google}</div>`;
+    return `<div class="au-sky"></div><div class="au-wrap"><img src="logo.svg" class="au-logo" alt="ROD"><div class="au-term">TERMINAL</div><div class="au-card">${tabs}<div class="au-note ${st.err ? 'err' : ''}" id="au-note">${st.note || ''}</div><form id="au-form">${body}</form>${google}</div></div>`;
   };
   const show = (mode, note, err) => {
     st = { ...st, mode, note: note || '', err: !!err }; E('auth').innerHTML = html(); wire();
@@ -42,17 +42,22 @@ const AUTH = (() => {
     const first = mode === 'verify' || mode === 'reset' ? E('au-code') : (em && em.value ? E('au-pw') : em); if (first) first.focus();
   };
   const devNote = j => j.dev_code ? `${j.why || ''} <b class="au-dev">Your code is ${j.dev_code}</b> <span>(shown here only because e-mail is not set up)</span>` : 'We sent you a code. Check your inbox (and spam).';
-  const googleBtn = async () => {
-    const box = E('au-google'); if (!box) return;
-    if (!gcfg) { try { gcfg = await (await fetch('/api/auth/config')).json(); } catch (e) { gcfg = {}; } }
-    if (!gcfg.google) {
-      box.innerHTML = `<button type="button" class="au-gbtn" id="au-gsetup"><svg width="18" height="18" viewBox="0 0 48 48"><path fill="#FFC107" d="M43.6 20.1H42V20H24v8h11.3A12 12 0 1 1 24 12c3 0 5.8 1.1 8 3l5.7-5.7A20 20 0 1 0 24 44c11 0 20-8 20-20 0-1.3-.1-2.700-.4-3.900z"/><path fill="#FF3D00" d="M6.300 14.700l6.600 4.800A12 12 0 0 1 24 12c3 0 5.800 1.100 8 3l5.700-5.700A20 20 0 0 0 6.300 14.700z"/><path fill="#4CAF50" d="M24 44c5.200 0 9.900-2 13.400-5.200l-6.200-5.200A12 12 0 0 1 12.700 28l-6.500 5C9.500 39.600 16.200 44 24 44z"/><path fill="#1976D2" d="M43.600 20.100H42V20H24v8h11.300a12 12 0 0 1-4.100 5.600l6.200 5.200C37 39.200 44 34 44 24c0-1.300-.1-2.700-.4-3.900z"/></svg> Continue with Google</button>`;
-      E('au-gsetup').onclick = () => show(st.mode, 'Google sign-in needs a one-time setup. See README: "Sign in with Google".', 1);
-      return;
-    }
-    const go = () => { try { google.accounts.id.initialize({ client_id: gcfg.google, callback: async r => { try { const j = await post('google', { credential: r.credential }); done(); } catch (e) { show(st.mode, e.message, 1); } } }); google.accounts.id.renderButton(box, { theme: 'filled_black', size: 'large', width: 300, text: 'continue_with' }); } catch (e) { box.textContent = 'Google could not load.'; } };
-    if (window.google && google.accounts) return go();
-    const sc = document.createElement('script'); sc.src = 'https://accounts.google.com/gsi/client'; sc.async = true; sc.onload = go; sc.onerror = () => { box.textContent = 'Could not reach Google (check your internet).'; }; document.head.appendChild(sc);
+  // Google opens in the normal browser; this window waits for the answer.
+  let gRun = 0;
+  const G_ICON = `<svg width="18" height="18" viewBox="0 0 48 48"><path fill="#FFC107" d="M43.6 20.1H42V20H24v8h11.3A12 12 0 1 1 24 12c3 0 5.8 1.1 8 3l5.7-5.7A20 20 0 1 0 24 44c11 0 20-8 20-20 0-1.3-.1-2.700-.4-3.900z"/><path fill="#FF3D00" d="M6.300 14.700l6.600 4.800A12 12 0 0 1 24 12c3 0 5.800 1.100 8 3l5.700-5.700A20 20 0 0 0 6.300 14.700z"/><path fill="#4CAF50" d="M24 44c5.200 0 9.900-2 13.400-5.200l-6.200-5.200A12 12 0 0 1 12.700 28l-6.500 5C9.500 39.600 16.200 44 24 44z"/><path fill="#1976D2" d="M43.600 20.100H42V20H24v8h11.300a12 12 0 0 1-4.100 5.600l6.200 5.200C37 39.200 44 34 44 24c0-1.300-.1-2.700-.4-3.900z"/></svg>`;
+  const googleBtn = () => {
+    const box = E('au-google'), run = ++gRun; if (!box) return;
+    box.innerHTML = `<button type="button" class="au-gbtn" id="au-gsetup">${G_ICON} Continue with Google</button>`;
+    E('au-gsetup').onclick = async () => {
+      const mode = st.mode;
+      try {
+        const b = E('au-gsetup'); b.disabled = true; const { ticket } = await post('google_start');
+        if (run !== gRun) return;
+        box.innerHTML = '<div class="au-wait"><b>Finish in your browser</b><span>Choose your Google account there. This window logs in by itself.</span><a class="au-link" id="au-gstop">Cancel</a></div>';
+        E('au-gstop').onclick = () => show(mode);
+        while (run === gRun) { await new Promise(r => setTimeout(r, 1200)); if (run !== gRun) return; const j = await post('google_poll', { ticket }); if (!j.waiting) { gRun++; return done(); } }
+      } catch (e) { if (run === gRun) show(mode, e.message, 1); }
+    };
   };
   const wire = () => {
     addEyes(E('auth')); googleBtn();
@@ -153,6 +158,8 @@ const AUTH = (() => {
     let r; try { r = await fetch('/api/auth/me'); } catch (e) { return null; }
     if (r.status !== 401) { if (r.ok) { try { user = await r.json(); me = user.email; } catch (e) { } paintMe(); } return me; }
     const a = document.createElement('div'); a.id = 'auth'; document.body.appendChild(a);
+    // the startup screen must not cover the log-in form while it waits
+    if (window.BOOT && BOOT.leave) setTimeout(() => BOOT.leave(false), Math.max(0, 1500 - performance.now()));
     return new Promise(res => { resolve = res; show('login'); });
   };
   return { gate, renderAccount, get me() { return me; }, get user() { return user; } };

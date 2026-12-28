@@ -1,0 +1,16 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>Rod Terminal</title>
+<style>body{margin:0;min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;background:#000;color:#fff;font:16px/1.5 "Segoe UI",system-ui,sans-serif;text-align:center}img{width:210px;filter:brightness(0) invert(1)}h1{margin:26px 0 6px;font-size:24px;font-weight:600}p{margin:0;padding:0 20px;color:#b4b4b4}</style></head>
+<body><img src="/logo.svg" alt="ROD"><h1 id="t">One moment...</h1><p id="p">Checking your Google account.</p>
+<script>
+(async () => {
+  const q = new URLSearchParams(location.hash.slice(1) || location.search), say = (a, b) => { t.textContent = a; p.textContent = b; }, t = document.getElementById('t'), p = document.getElementById('p');
+  history.replaceState(null, '', '/google');          // do not keep the answer in the address bar or the history
+  if (!q.get('id_token')) return say('You are not logged in', q.get('error') === 'access_denied' ? 'You cancelled. Go back to Rod Terminal to try again.' : 'Google sent no answer. Go back to Rod Terminal and try again.');
+  try {
+    const r = await fetch('/api/auth/google_finish', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ state: q.get('state'), credential: q.get('id_token') }) }), j = await r.json();
+    if (!r.ok) throw new Error(j.error);
+    say('You are logged in', 'You can close this page and go back to Rod Terminal.');
+  } catch (e) { say('That did not work', e.message || 'Go back to Rod Terminal and try again.'); }
+})();
+</script></body></html>
