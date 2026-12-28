@@ -114,7 +114,7 @@ const FX = (() => {
   }
   async function getGamma(sym, force) {
     const c = cache.gm[sym]; if (!force && c && Date.now() - c.t < 300000) return c.d;
-    const so = SETTINGS.get(), d = await api(`gamma?s=${encodeURIComponent(sym)}&show=${so.gmWindow / 100}&days=${so.gmDays}`); cache.gm[sym] = { t: Date.now(), d }; return d;
+    const so = SETTINGS.get(), d = await api(`gamma?s=${encodeURIComponent(sym)}&show=${so.gmWindow / 100}&days=${so.gmDays}`); cache.gm[sym] = { t: Date.now() - (d.ok && !(d.missing || []).length ? 0 : 240000), d }; return d;   // incomplete: ask again after 1 minute
   }
 
   // ------------------------------------------------------------ expected range (day + week + month + implied vol)
@@ -472,11 +472,14 @@ const FX = (() => {
   const dist2 = (p, s) => ((p / s - 1) * 100 >= 0 ? '+' : '') + ((p / s - 1) * 100).toFixed(2) + '%';
   async function gammaTab(force) {
     const body = $('#gm-body'); body.innerHTML = '<div class="note">Loading option chains and computing dealer gamma...</div>'; $('#tab-note').textContent = '';
-    let d; try { d = await getGamma(S.sym, force); } catch (e) { body.innerHTML = `<div class="note">Gamma error: ${e.message}</div>`; return; }
+    let d; try { d = await getGamma(S.sym, force); } catch (e) { d = { ok: false, retry: true }; }
+    clearTimeout(gammaTab._t); const again = () => { gammaTab._t = setTimeout(() => { if (S.tab === 'gamma' && !document.hidden) gammaTab(true); }, 30000); };
+    if (!d.ok && (d.retry || /Yahoo/.test(d.error || ''))) { again(); body.innerHTML = '<div class="note">Yahoo is not sending option prices right now. This page tries again every 30 seconds.</div>'; return; }
     if (!d.ok) { body.innerHTML = `<div class="note">No gamma data for ${S.sym}: ${d.error || 'no option data'}. Try NQ=F, ES=F, YM=F, RTY=F, GC=F, CL=F, QQQ or SPY.</div>`; return; }
     const spot = d.futures_spot || d.spot, pos = d.regime === 'positive', win = LS.get('rod.gmwin', 10), dist = p => p == null ? '-' : ((p / spot - 1) * 100 >= 0 ? '+' : '') + ((p / spot - 1) * 100).toFixed(2) + '%';
     const flipF = d.flip_fut, tile = (k, v, s, c = '') => `<div class="tile ${c}"><small>${k}</small><b>${v}</b><span>${s}</span></div>`;
     const B = []; // plain-English reading
+    if ((d.missing || []).length) B.push(`Yahoo did not send the options that expire on <b>${d.missing.map(e => new Date(e + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric' })).join(', ')}</b>, so these levels leave them out.`);
     B.push(flipF == null ? `Net gamma is <b>${pos ? 'positive' : 'negative'}</b> over the whole range: ${pos ? 'dealers dampen moves (calmer, range-like).' : 'dealers add to moves (faster, trending).'}`
       : d.above_flip ? `Price is <b>above the flip</b> (${fmt(flipF, 0)}, ${dist(flipF)}): dealers buy dips and sell rallies, so moves tend to be smoothed. Fading extremes works better than chasing breakouts.`
         : `Price is <b>below the flip</b> (${fmt(flipF, 0)}, ${dist(flipF)}): dealers sell weakness and buy strength, so moves are amplified. Expect larger swings; reclaiming the flip would calm things.`);
