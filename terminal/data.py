@@ -95,6 +95,7 @@ class Cache:
 
 class MarketData:
     def __init__(self, demo_mode: bool = False):
+        self._wday = {}                                  # newest daily bar seen per symbol
         self._chain_ok, self.chain_missing = {}, {}      # last good option prices per expiry, and the expiries Yahoo did not send
         self.demo = demo_mode or yf is None
         self.cache = Cache()
@@ -167,13 +168,22 @@ class MarketData:
     def _quote(self, symbol):
         try:
             def pull():
-                f = yf.Ticker(symbol).fast_info
+                t = yf.Ticker(symbol)
+                f = t.fast_info
                 out = {}
                 for k in ("last_price", "previous_close", "day_high", "day_low", "last_volume"):
                     try:
                         out[k] = f[k]
                     except Exception:
                         out[k] = None
+                # "last_price" is only the newest DAILY bar: when Yahoo leaves today's bar out it is yesterday's close.
+                # The real live price and its time come with the same answer.
+                try:
+                    md = t.get_history_metadata() or {}
+                    mt = md.get("regularMarketTime")
+                    out["px"], out["pt"] = md.get("regularMarketPrice"), (mt.timestamp() if hasattr(mt, "timestamp") else mt)
+                except Exception:
+                    pass
                 return out
             fi = self._y(pull, 12)
             def g(key):
@@ -182,13 +192,18 @@ class MarketData:
                     return None if v is None else float(v)
                 except Exception:
                     return None
-            last, prev = g("last_price"), g("previous_close")
-            if last is None:
+            old = self._lastq.get(symbol)
+            last, prev, pt = g("px"), g("previous_close"), g("pt") or 0
+            if not last and not old:
+                last = g("last_price")
+            if last and old and pt and pt < old.get("time", 0):
+                return old                      # an older answer than the one we already have: never go back in time
+            if not last:
                 raise ValueError("no last price")
             prev = prev or last
             out = {"symbol": symbol, "last": last, "prev_close": prev, "change": last - prev,
                    "change_pct": last / prev - 1 if prev else 0.0, "high": g("day_high") or 0.0,
-                   "low": g("day_low") or 0.0, "volume": int(g("last_volume") or 0), "demo": False}
+                   "low": g("day_low") or 0.0, "volume": int(g("last_volume") or 0), "demo": False, "time": pt}
             self._lastq[symbol] = out
             return out
         except Exception as e:
@@ -224,7 +239,14 @@ class MarketData:
                 sub = sub.dropna(subset=["Close"])
                 if sub.empty:
                     continue
+                day, seen = sub.index[-1], self._wday.get(s)
+                if seen is not None and day < seen:
+                    continue                    # Yahoo left today's bar out: this would be yesterday's close
                 last = float(sub["Close"].iloc[-1])
+                known = self._lastq.get(s)
+                if known and known.get("time") and last == known["prev_close"] and abs(last / known["last"] - 1) > 0.001:
+                    continue
+                self._wday[s] = day
                 prev = float(sub["Close"].iloc[-2]) if len(sub) > 1 else last
                 row = sub.iloc[-1]
                 q = {"symbol": s, "last": last, "prev_close": prev, "change": last - prev,
