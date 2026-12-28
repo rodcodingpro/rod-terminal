@@ -423,9 +423,9 @@ const FX = (() => {
     const g = cv.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, w, h); g.fillStyle = '#05080c'; g.fillRect(0, 0, w, h);
     const r = d.ratio || 1, spot = d.futures_spot || d.spot, mono = getComputedStyle(document.body).getPropertyValue('--mono') || 'monospace', ui = getComputedStyle(document.body).getPropertyValue('--ui') || 'sans-serif';
     // VERTICAL layout: strikes run left to right, call gamma stands up (green), put gamma hangs down (red)
-    const top = 98, bot = 52, axisW = 74, rightW = 14, pw = w - axisW - rightW, ph = h - top - bot, pmin = spot * (1 - win / 100), pmax = spot * (1 + win / 100), xP = p => axisW + (p - pmin) / (pmax - pmin) * pw;
+    const low = h < 360, lane0 = low ? 28 : 46, top = low ? 74 : 98, bot = 52, axisW = 74, rightW = 14, pw = w - axisW - rightW, ph = h - top - bot, pmin = spot * (1 - win / 100), pmax = spot * (1 + win / 100), xP = p => axisW + (p - pmin) / (pmax - pmin) * pw;
     const rows = d.strikes.map((k, i) => ({ p: k * r, c: d.call_gex[i], u: d.put_gex[i], n: d.net[i] })).filter(x => x.p >= pmin && x.p <= pmax).sort((a, b) => a.p - b.p);
-    g.textBaseline = 'middle'; g.font = `700 12px ${ui}`; g.fillStyle = '#e6edf5'; g.textAlign = 'left'; g.fillText(`${d.symbol} GAMMA EXPOSURE BY STRIKE`, 10, 14); g.font = `10px ${ui}`; g.fillStyle = '#7d8896'; g.fillText(`$ per 1% move, dealer view (estimated) · window +-${win}% · ${d.expiries_used.length} expiries`, 10, 28);
+    g.textBaseline = 'middle'; g.font = `700 12px ${ui}`; g.fillStyle = '#e6edf5'; g.textAlign = 'left'; g.fillText(`${d.symbol} GAMMA EXPOSURE BY STRIKE`, 10, 14); g.font = `10px ${ui}`; g.fillStyle = '#7d8896'; if (!low) g.fillText(`$ per 1% move, dealer view (estimated) · window +-${win}% · ${d.expiries_used.length} expiries`, 10, 28);
     if (!rows.length) { g.fillStyle = '#7d8896'; g.font = `13px ${ui}`; g.fillText('No strikes in this window. Widen the window.', axisW + 20, h / 2); return; }
     const mx = Math.max(...rows.map(x => Math.max(Math.abs(x.c), Math.abs(x.u), Math.abs(x.n)))), y0 = top + ph / 2, sc = (ph / 2 - 8) / mx, yG = v => y0 - v * sc;
     const gaps = rows.slice(1).map((x, i) => x.p - rows[i].p).sort((a, b) => a - b), gap = gaps.length ? gaps[Math.floor(gaps.length / 2)] : (pmax - pmin) / 10, bw = Math.max(2, Math.min(36, gap / (pmax - pmin) * pw * .72));
@@ -453,16 +453,16 @@ const FX = (() => {
     const LV = [['Call wall', wc, '#ef4444'], ['Put wall', wp, '#22c55e'], ['Gamma flip', fl, '#f59e0b'], ['Magnet', d.magnet_fut, '#a855f7']].filter(t => t[1] != null && t[1] >= pmin && t[1] <= pmax).sort((a, b) => a[1] - b[1]);
     g.font = `700 10.5px ${ui}`; const lanes = [-1e9, -1e9, -1e9];
     for (const [n, p, col] of LV) {
-      const x = xP(p); g.strokeStyle = col; g.setLineDash([8, 4]); g.lineWidth = 1.3; g.beginPath(); g.moveTo(x, 46); g.lineTo(x, top + ph); g.stroke(); g.setLineDash([]); g.lineWidth = 1;
+      const x = xP(p); g.strokeStyle = col; g.setLineDash([8, 4]); g.lineWidth = 1.3; g.beginPath(); g.moveTo(x, lane0); g.lineTo(x, top + ph); g.stroke(); g.setLineDash([]); g.lineWidth = 1;
       const txt = `${n} ${fmt(p, 0)}`, tw = g.measureText(txt).width + 12; let ln = lanes.findIndex(e => e < x - tw / 2 - 4); if (ln < 0) ln = 0; lanes[ln] = x + tw / 2;
-      const bx = Math.min(Math.max(x - tw / 2, axisW), axisW + pw - tw), cy = 46 + ln * 18;
+      const bx = Math.min(Math.max(x - tw / 2, axisW), axisW + pw - tw), cy = lane0 + ln * 18;
       g.fillStyle = col; g.fillRect(bx, cy - 8, tw, 16); g.fillStyle = '#04121c'; g.textAlign = 'center'; g.fillText(txt, bx + tw / 2, cy);
     }
     // spot
     const xs = xP(spot); g.strokeStyle = '#fff'; g.lineWidth = 1.6; g.beginPath(); g.moveTo(xs, top - 6); g.lineTo(xs, top + ph); g.stroke(); g.lineWidth = 1;
     { const txt = fmt(spot, 0), tw = g.measureText(txt).width + 14; g.fillStyle = '#fff'; g.fillRect(xs - tw / 2, top + ph + 20, tw, 18); g.fillStyle = '#000'; g.textAlign = 'center'; g.font = `700 11px ${mono}`; g.fillText(txt, xs, top + ph + 29); }
     // legend
-    g.font = `700 10px ${ui}`; g.textAlign = 'left'; g.fillStyle = '#86e5a6'; g.fillText('▲ CALL GAMMA (dealers stabilise)', axisW, h - 8); g.fillStyle = '#f29a9a'; g.fillText('▼ PUT GAMMA (dealers amplify)', axisW + 230, h - 8); g.fillStyle = '#f59e0b'; g.fillText('orange line = net gamma per strike', axisW + 450, h - 8);
+    g.font = `700 10px ${ui}`; g.textAlign = 'left'; { const L = pw > 620 ? ['▲ CALL GAMMA (dealers stabilize)', '▼ PUT GAMMA (dealers amplify)', 'orange line = net gamma per strike'] : pw > 250 ? ['▲ CALL GAMMA', '▼ PUT GAMMA', '━ NET'] : ['▲ CALL', '▼ PUT', '━ NET']; let lx = axisW; L.forEach((t, i) => { g.fillStyle = ['#86e5a6', '#f29a9a', '#f59e0b'][i]; g.fillText(t, lx, h - 8); lx += g.measureText(t).width + (pw > 620 ? 28 : 14); }); }
     // hover
     if (mo && hit && hd < Math.max(bw, 14) && mo.y > top && mo.y < top + ph) {
       const cx = xP(hit.p); g.strokeStyle = 'rgba(255,255,255,.35)'; g.beginPath(); g.moveTo(cx, top); g.lineTo(cx, top + ph); g.stroke();

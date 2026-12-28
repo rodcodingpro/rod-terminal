@@ -301,6 +301,9 @@ async function quote() {
     const q = await api('quote?s=' + encodeURIComponent(qs));
     if (qs !== S.sym) return;   // the symbol changed while waiting: this price belongs to the OLD asset, never draw it
     if (!q || q.error || !(q.last > 0)) return;   // the data source failed: keep the last real numbers (never show the fake fallback price)
+    // yesterday's close sent as the live price (a sudden jump to exactly that number): ignore it, for the chart and for paper trading
+    if (quote.sym === qs && quote.p > 0 && q.last === q.prev_close && Math.abs(q.last / quote.p - 1) > .001) return;
+    quote.sym = qs; quote.p = q.last;
     if (q && q.last > 0 && !q.error) { try { PC.tick(q.last); } catch (e) { } try { FLOW.tick(q.last); } catch (e) { } }
     if (window.PAPER) PAPER.feed(S.sym, q.last);
     noteTick(S.sym, q.last); if (S.quotes[S.sym]) { Object.assign(S.quotes[S.sym], { last: q.last, change: q.change, change_pct: q.change_pct }); tickCell(S.sym); }

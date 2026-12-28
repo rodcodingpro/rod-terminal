@@ -1291,3 +1291,12 @@ body.lab-nochart #p-watch{grid-row:1}
 #p-chart .ph .cbtn{white-space:nowrap;flex:none}
 #trade-panel .od-sides button.fl-up,#trade-panel .od-sides button.fl-dn{animation:none}
 body.trade-open #toasts{right:356px!important}
+/* GAMMA: the chart always fits the visible panel, wide and short; only the text on the right scrolls */
+#tab-gamma.on{overflow:hidden}
+#gm-body{display:flex;flex-direction:column;flex:1;min-height:0}
+#gm-body .sg-head{flex:none}
+#gm-body .gx-grid{flex:1;min-height:0;overflow:hidden;grid-template-columns:minmax(0,2.2fr) minmax(300px,1fr);grid-template-rows:minmax(0,1fr)}
+#gm-body .gx-cv{min-height:0}
+#gm-body .gx-side{min-height:0;overflow:auto}#gm-body .gx-side>*{flex:none}
+#gm-body .gx-tiles{gap:6px;margin-bottom:0}#gm-body .gx-tiles .tile{padding:8px 10px}#gm-body .gx-tiles .tile b{font-size:16px}
+@media (max-height:680px){#gm-body .sg-verdict{display:none}#gm-body .sg-head{margin-bottom:6px}}
