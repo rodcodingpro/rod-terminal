@@ -168,15 +168,25 @@ class API:
         s = q.get("s", ["QQQ"])[0].upper()
         s = self.PROXY.get(s, s)
         S = self.md.quote(s, book=False)["last"]
-        chains = self.md.option_chains(s, max_exp=12)
+        dates = self.md.option_dates(s)
+        i = max(0, min(int(q.get("exp", ["0"])[0]), len(dates) - 1))
+        for n in range(3):                             # today's date can be empty after the close: open the next one
+            try:
+                one = self.md.option_chain_one(s, dates[i])
+                break
+            except ValueError:
+                if n == 2 or i != n or i + 1 >= len(dates):
+                    raise
+                i += 1
         close = self.md.bars(s, "1d", "2y")["Close"]
         vi = None
         if s in self.VOLIDX:
             try:
-                vi = self.md.closes([self.VOLIDX[s]], "1y").iloc[:, 0].rename(self.VOLIDX[s])
+                vi = self.md.closes([self.VOLIDX[s]], "10y").iloc[:, 0].rename(self.VOLIDX[s])
             except Exception:
                 vi = None
-        out = A.chain_report(chains, S, self.md.risk_free(), close, int(q.get("exp", ["0"])[0]), vol_index=vi)
+        out = A.chain_report([one], S, self.md.risk_free(), close, 0, vol_index=vi)
+        out["expiries"], out["exp"] = dates, i
         out["underlying"] = s
         return out
 
@@ -351,6 +361,22 @@ class API:
                 out[key] = MR.report(self.md.closes([sym], "10y").iloc[:, 0], nm, days, years)
             except Exception as e:
                 out[key] = {"ok": False, "error": str(e)}
+        return out
+
+    def ivhist(self, q):
+        """VIX and VXN over time with their IV percentile: on how many % of the last 252 days volatility was lower than that day."""
+        years = int(max(1, min(10, float(q.get("years", ["1"])[0]))))
+        out = {"ok": True}
+        for key, sym in (("vxn", "^VXN"), ("vix", "^VIX")):
+            try:
+                c = self.md.closes([sym], "10y").iloc[:, 0].dropna().astype(float)
+                pct = c.rolling(252).apply(lambda w: (w < w[-1]).mean(), raw=True)
+                rank = (c - c.rolling(252).min()) / (c.rolling(252).max() - c.rolling(252).min())
+                k = pct.dropna().index[-252 * years:]
+                out[key] = {"dates": [str(i)[:10] for i in k], "iv": [round(float(x), 2) for x in c[k]],
+                            "pct": [round(float(x) * 100, 1) for x in pct[k]], "rank": round(float(rank.iloc[-1]) * 100, 1)}
+            except Exception as e:
+                out[key] = {"error": str(e)}
         return out
 
     def volvol(self, q):

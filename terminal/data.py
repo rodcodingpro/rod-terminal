@@ -638,6 +638,42 @@ class MarketData:
                 raise ValueError(f"No real option chain for {symbol} from Yahoo right now.")
         return self.cache.get(("o", symbol, max_exp), 120, fetch)
 
+    def option_dates(self, symbol: str) -> list[str]:
+        """Every expiry date Yahoo lists (weeklies, monthlies, years out). One small request, no prices."""
+        if self.demo:
+            return [c["expiry"] for c in self.option_chains(symbol, max_exp=12)]
+        def fetch():
+            def pull():
+                for n in range(2):                     # Yahoo sometimes sends an empty list of dates: ask once more
+                    if n:
+                        time.sleep(0.8)
+                    exps = list(yf.Ticker(symbol).options)
+                    if exps:
+                        return exps
+                raise ValueError("no option expiries")
+            try:
+                return self._y(pull, 20)
+            except Exception as e:
+                self._fallback(f"option dates {symbol}", e)
+                raise ValueError(f"No real option chain for {symbol} from Yahoo right now.")
+        return self.cache.get(("od", symbol), 1800, fetch)
+
+    def option_chain_one(self, symbol: str, expiry: str) -> dict:
+        """Prices of one expiry only, so far dates cost one request instead of loading all of them."""
+        if self.demo:
+            return next(c for c in self.option_chains(symbol, max_exp=12) if c["expiry"] == expiry)
+        def fetch():
+            try:
+                ch = self._y(lambda: self._one_chain(yf.Ticker(symbol), symbol, expiry, time.time() + 12), 25)
+            except Exception as e:
+                self._fallback(f"options {symbol} {expiry}", e)
+                ch = None
+            if ch is None:
+                raise ValueError(f"No option prices for {symbol} {expiry} from Yahoo right now. Try another date.")
+            days = (pd.Timestamp(expiry) - pd.Timestamp.today().normalize()).days
+            return {"expiry": expiry, "T": max(days, 0.5) / 365 + 16 / 24 / 365, "calls": ch[0], "puts": ch[1]}
+        return self.cache.get(("o1", symbol, expiry), 120, fetch)
+
     def closes(self, tickers: list[str], period: str = "3y") -> pd.DataFrame:
         """Daily adjusted closes for several tickers in one Yahoo request."""
         tickers = [t.strip().upper() for t in tickers if t.strip()]
