@@ -385,11 +385,12 @@ async function chainTab(silent) {
   if (silent !== true) silent = false;
   const sym = $('#ch-sym').value.trim() || S.sym;
   if (!silent) $('#tab-note').textContent = 'loading option chain…';
-  if (CH.busy) return; CH.busy = true; let d;
-  try { d = await api(`chain?s=${encodeURIComponent(sym)}&exp=${CH.exp}`); } finally { CH.busy = false; }
+  if (CH.busy) return; CH.busy = true; let d; const asked = CH.exp;
+  try { d = await api(`chain?s=${encodeURIComponent(sym)}&exp=${asked}`); } finally { CH.busy = false; }
+  if (CH.exp !== asked) return chainTab();   // another date was clicked while this one was loading
+  if (d.exp != null) CH.exp = d.exp;
   const wrapY = (silent && $('.chain-wrap')) ? $('.chain-wrap').scrollTop : null; CH.silent = silent; CH.d = d;
   if (CH.under !== d.underlying) { CH.under = d.underlying; CH.i = null; }
-  $('#ch-exp').innerHTML = d.expiries.map((e, i) => `<option value="${i}" ${i == CH.exp ? 'selected' : ''}>${e}</option>`).join('');
   if (!$('#ch-sym').value) $('#ch-sym').placeholder = d.underlying;
   if (CH.i == null || CH.i >= d.strikes.length) { CH.i = d.strikes.indexOf(d.atm_strike); CH.side = 'call'; }
   chHeader(d);
@@ -447,17 +448,21 @@ function chMark() { $$('#ch-table td.sel').forEach(t => t.classList.remove('sel'
 // ---------------- new Options / Greeks layout: header, IV smile (one line), selected option, greeks by strike, term structure
 const CHM = [['delta', 'Delta'], ['gamma', 'Gamma'], ['theta', 'Theta'], ['vega', 'Vega'], ['oi', 'Open interest'], ['vol', 'Volume'], ['gex', 'Dealer GEX']];
 CH.metric = CH.metric || 'gamma';
-const mdate = e => { try { return new Date(e + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: '2-digit' }); } catch (x) { return e; } };
+const mdate = e => { try { return new Date(e + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: '2-digit' }) + (new Date(e) - Date.now() > 300 * 864e5 ? ` '${e.slice(2, 4)}` : ''); } catch (x) { return e; } };
 function chHeader(d) {
   const ivr = d.iv_index, rank = ivr ? ivr.rank : d.rv_pct, lvl = rank == null ? '' : rank > .66 ? 'High' : rank < .33 ? 'Low' : 'Medium',
-    rankSub = rank == null ? 'not enough history' : ivr ? `${lvl} · ${ivr.name.replace('^', '')} above ${pc(ivr.pct, 0)} of days (1y)` : `${lvl} · no IV index, uses realized vol`;
+    pct = ivr ? ivr.pct : d.rv_pct, plv = pct == null ? '' : pct > .7 ? 'High' : pct < .3 ? 'Low' : 'Normal', nm = ivr ? ivr.name.replace('^', '') : '';
   $('#ch-spot').innerHTML = `Spot <b>${f2(d.spot)}</b>`;
-  $('#ch-chips').innerHTML = d.expiries.slice(0, 9).map((e, i) => `<button class="chx-chip ${i == CH.exp ? 'on' : ''}" data-i="${i}">${mdate(e)}${i == CH.exp ? ' · ' + Math.round(d.days) + 'd' : ''}</button>`).join('');
-  $$('#ch-chips button').forEach(b => b.onclick = () => { CH.exp = +b.dataset.i; CH.i = null; chainTab(); });
+  // expiration box: every date, grouped by year, with the days left. Only redrawn when it changes, so a refresh never closes the open list
+  const box = $('#ch-exp'), left = e => Math.round(d.days + (new Date(e) - new Date(d.expiry)) / 864e5), years = [...new Set(d.expiries.map(e => e.slice(0, 4)))],
+    html = years.map(y => `<optgroup label="${y}">` + d.expiries.map((e, i) => e.startsWith(y) ? `<option value="${i}">${mdate(e)} · ${left(e)}d</option>` : '').join('') + '</optgroup>').join('');
+  if (box.dataset.h !== html) { box.innerHTML = html; box.dataset.h = html; }
+  box.value = String(CH.exp);
   const rr = d.iv_rv, rrTxt = rr > 1.15 ? 'options are expensive' : rr < .9 ? 'options are cheap' : 'fairly priced', pcr = d.pcr_oi, pcrTxt = pcr > 1.2 ? 'more puts: cautious crowd' : pcr < .8 ? 'more calls: optimistic crowd' : 'balanced';
   const gex = d.gex_total, k = (lab, v, sub, cls = '') => `<div class="chx-k"><small>${lab}</small><b class="${cls}">${v}</b><em>${sub}</em></div>`;
   $('#ch-stats').innerHTML = k('ATM implied vol', pc(d.atm_iv), `realized ${pc(d.rv20)}`) +
-    k(ivr ? 'IV rank (1 year)' : 'Vol rank (1 year)', rank == null ? '-' : pc(rank, 0), rankSub, lvl === 'High' ? 'down' : lvl === 'Low' ? 'up' : '') +
+    (ivr ? k('IV rank (1 year)', pc(rank, 0), `${lvl} · ${nm} between its 1-year low and high`, lvl === 'High' ? 'down' : lvl === 'Low' ? 'up' : '') : '') +
+    k(ivr ? 'IV percentile (1 year)' : 'Vol percentile (1 year)', pct == null ? '-' : pc(pct, 0), pct == null ? 'not enough history' : ivr ? `${plv} · ${nm} was lower on ${pc(pct, 0)} of days` : `${plv} · no IV index, uses realized vol`, plv === 'High' ? 'down' : plv === 'Low' ? 'up' : '') +
     k('Expected move to expiry', `±${f2(d.exp_move)} pts`, `±${pc(d.exp_move / d.spot)} · range ${f2(d.spot - d.exp_move, 0)} – ${f2(d.spot + d.exp_move, 0)}`) +
     k('Volatility vs realized', `${f2(rr)}×`, rrTxt, rr > 1.15 ? 'down' : rr < .9 ? 'up' : '') +
     k('Put / call open interest', f2(pcr), pcrTxt) +
@@ -528,6 +533,7 @@ function chBars() {
 }
 function chTermDraw(tm, d) {
   const el = $('#ch-termc'); if (!el) return; if (!tm || tm.length < 2) { el.innerHTML = '<p class="chx-note">Not enough expiries to draw the term structure.</p>'; return; }
+  if (d.atm_iv != null && !tm.some(x => x.expiry === d.expiry)) tm = [...tm.slice(0, 9), { T: d.T, atm_iv: d.atm_iv, expiry: d.expiry }].sort((a, b) => a.T - b.T);   // show the picked far date too
   const q = tm.slice(0, 10).map(x => [Math.round(x.T * 365), x.atm_iv * 100, x.expiry]), W = Math.max(300, el.clientWidth || 420), H = 270, L = 12, R = 48, T = 14, B = 28;
   let lo = Math.min(...q.map(a => a[1])), hi = Math.max(...q.map(a => a[1])); const pad = (hi - lo) * .25 || 1; lo -= pad; hi += pad;
   const X = j => L + 14 + j / (q.length - 1) * (W - L - R - 28), Y = v => T + (hi - v) / (hi - lo) * (H - T - B);

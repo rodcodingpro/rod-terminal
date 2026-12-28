@@ -10,7 +10,7 @@ const WS = (() => {
     cws.forEach(c => { if (!c.tabs || !c.tabs.some(t => t in MAP)) return; const out = []; c.tabs.forEach(t => { if (t in MAP) { if (!out.includes(MAP[t])) out.push(MAP[t]); } else out.push(t); }); if (!out.includes('volr')) out.push('volr'); c.tabs = out; ch = true; });
     if (ch) LS.set('rod.cws', cws);
   }
-  { let ch = false; cws.forEach(c => { if (c.tabs && (c.tabs.includes('vwap') || c.tabs.includes('var'))) { c.tabs = c.tabs.filter(t => t !== 'vwap' && t !== 'var'); ch = true; } }); if (ch) LS.set('rod.cws', cws); }   // the VWAP LAB tab was removed
+  { let ch = false; cws.forEach(c => { if (c.tabs && c.tabs.some(t => ['vwap', 'var', 'rt'].includes(t))) { c.tabs = c.tabs.filter(t => !['vwap', 'var', 'rt'].includes(t)); if (!c.tabs.length) c.tabs = ['signals']; ch = true; } }); if (ch) LS.set('rod.cws', cws); }   // the VWAP LAB and REALTIME tabs were removed
   if (cur === 'research') cur = 'futures';   // the RESEARCH button was removed; its tabs can be added to your own workspace with +
   const saveC = () => LS.set('rod.cws', cws), custom = () => cws.find(x => x.id === cur);
   const base = t => FUT_TABS.has(t) ? 'futures' : QUANT_TABS.has(t) ? 'quant' : FLOW_TABS.has(t) ? 'flow' : 'research';
@@ -268,12 +268,13 @@ const FX = (() => {
     if (!root.dataset.built) {
       root.dataset.built = '1';
       root.innerHTML = `<div class="lb-bar" id="vo-bar">${LB.f('Simulate ahead', LB.sel('vo-days', [[30, '30 days'], [60, '60 days'], [90, '90 days'], [120, '120 days'], [250, '1 year']], VO.days))}${LB.f('History on the chart', LB.sel('vo-years', [[1, '1 year'], [2, '2 years'], [3, '3 years'], [5, '5 years'], [10, '10 years']], VO.years))}<button class="lb-go" id="vo-run">REFRESH</button><span class="dim" id="vo-note" style="margin-left:10px"></span></div>
-        <div id="vo-top"></div><div class="sec">Mean reversion <small>Ornstein-Uhlenbeck: how VIX and VXN are pulled back to their average, with simulated futures</small></div><div id="vo-mr"><div class="lb-msg">Reading 10 years of VIX and VXN...</div></div>`;
+        <div id="vo-top"></div><div class="sec">Implied volatility and IV percentile <small>percentile = on how many % of the days of the year before it was lower. Low = options are cheap, high = expensive</small></div><div id="vo-ivp" class="vo-ivp"><div class="lb-msg">Loading VIX and VXN history...</div></div><div class="sec">Mean reversion <small>Ornstein-Uhlenbeck: how VIX and VXN are pulled back to their average, with simulated futures</small></div><div id="vo-mr"><div class="lb-msg">Reading 10 years of VIX and VXN...</div></div>`;
       $('#vo-days').onchange = e => { VO.days = +e.target.value; volTab(); }; $('#vo-years').onchange = e => { VO.years = +e.target.value; volTab(); }; $('#vo-run').onclick = () => volTab(true);
       let rz; addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(() => { if (S.tab === 'vol' && VO.loaded) mrDraw(VO.loaded); }, 120); });
     }
     const top = () => { const e = $('#vo-top'); if (e) e.innerHTML = ivMoveHtml() + volvolHtml(cache.vv && cache.vv.d); }; top();
     getVV(force).then(() => top()).catch(() => { });
+    ivpTab(force);
     try { const m = await getMR(force); VO.loaded = m; const e = $('#vo-mr'); if (e) { e.innerHTML = mrHtml(m); requestAnimationFrame(() => mrDraw(m)); } $('#vo-note').textContent = m.vix && m.vix.to ? 'data to ' + m.vix.to : ''; }
     catch (e) { const el = $('#vo-mr'); if (el) el.innerHTML = '<div class="lb-msg">Could not load VIX / VXN history right now (' + e.message + ').</div>'; }
   }
@@ -282,6 +283,40 @@ const FX = (() => {
   async function getVV(force) {
     const c = cache.vv; if (!force && c && Date.now() - c.t < 600000) return c.d;
     const d = await api('volvol'); cache.vv = { t: Date.now(), d }; return d;
+  }
+  // ------------------------------------------------------------ VIX / VXN over time (top) and their IV percentile (bottom)
+  async function ivpTab(force) {
+    const el = $('#vo-ivp'), y = VO.years, c = cache['ivp' + y]; if (!el) return;
+    try {
+      const d = !force && c && Date.now() - c.t < 600000 ? c.d : await api('ivhist?years=' + y); cache['ivp' + y] = { t: Date.now(), d };
+      if (VO.years !== y) return;
+      el.innerHTML = ivpHtml('VXN', 'Nasdaq 100 volatility', d.vxn) + ivpHtml('VIX', 'S&amp;P 500 volatility', d.vix);
+      ['vxn', 'vix'].forEach(k => { if (d[k] && !d[k].error) ivpHover(el.querySelector(`[data-ivp="${k.toUpperCase()}"]`), d[k]); });
+    } catch (e) { el.innerHTML = '<div class="lb-msg">Could not load the VIX / VXN history right now.</div>'; }
+  }
+  const IVP = { W: 760, L: 8, R: 46, T1: 10, B1: 170, T2: 196, B2: 316, H: 340 };
+  function ivpHtml(name, sub, x) {
+    if (!x || x.error || x.dates.length < 2) return `<div class="vd-c"><b>${name}</b><div class="vd-s">not available right now</div></div>`;
+    const { W, L, R, T1, B1, T2, B2, H } = IVP, n = x.iv.length, step = Math.max(...x.iv) - Math.min(...x.iv) > 45 ? 20 : 10, lo = Math.floor(Math.min(...x.iv) / 5) * 5, hi = Math.ceil(Math.max(...x.iv) / 5) * 5;
+    const X = i => L + i * (W - L - R) / (n - 1), Y1 = v => T1 + (hi - v) / (hi - lo) * (B1 - T1), Y2 = v => T2 + (100 - v) / 100 * (B2 - T2), P = (a, Y) => a.map((v, i) => X(i).toFixed(1) + ',' + Y(v).toFixed(1)).join(' ');
+    const grid = (v, y) => `<line x1="${L}" x2="${W - R}" y1="${y}" y2="${y}" stroke="#222"/><text x="${W - R + 6}" y="${y + 4}" fill="#8a8a8a" font-size="11">${v}%</text>`;
+    let g = `<rect x="${L}" y="${Y2(100)}" width="${W - L - R}" height="${Y2(70) - Y2(100)}" fill="#ef4444" fill-opacity=".09"/><rect x="${L}" y="${Y2(30)}" width="${W - L - R}" height="${Y2(0) - Y2(30)}" fill="#22c55e" fill-opacity=".09"/>`;
+    for (let v = Math.ceil(lo / step) * step; v <= hi; v += step) g += grid(v, Y1(v)); [0, 30, 70, 100].forEach(v => { g += grid(v, Y2(v)); });
+    const mo = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'], gap = Math.max(1, Math.round(n / 21 / 7)); let last = '', c = 0;
+    x.dates.forEach((d, i) => { const m = d.slice(0, 7); if (m !== last) { if (last && c++ % gap === 0 && i < n - n / 30) g += `<text x="${X(i).toFixed(1)}" y="${H - 6}" fill="#8a8a8a" font-size="11">${mo[+d.slice(5, 7) - 1]}${n > 300 || d.slice(5, 7) === '01' ? " '" + d.slice(2, 4) : ''}</text>`; last = m; } });
+    g += `<polyline fill="none" stroke="#e5e5e5" stroke-width="1.8" stroke-linejoin="round" points="${P(x.iv, Y1)}"/><polyline fill="none" stroke="#22c55e" stroke-width="1.6" stroke-linejoin="round" points="${P(x.pct, Y2)}"/>`;
+    g += `<circle cx="${X(n - 1)}" cy="${Y1(x.iv[n - 1])}" r="4" fill="#e5e5e5"/><circle cx="${X(n - 1)}" cy="${Y2(x.pct[n - 1])}" r="4" fill="#22c55e"/><line class="hv" y1="${T1}" y2="${B2}" stroke="#94a3b8" stroke-dasharray="2 3" style="display:none"/>`;
+    const p = x.pct[n - 1];
+    return `<div class="vd-c" data-ivp="${name}"><div class="vd-h"><div><b>${name}</b><div class="vd-s">${sub}</div></div><div class="vo-ivn"></div></div>
+      <div class="vo-ivk"><span><i style="background:#e5e5e5"></i>Implied volatility</span><span><i style="background:#22c55e"></i>IV percentile</span></div>
+      <svg viewBox="0 0 ${W} ${H}" width="100%" style="display:block;font-family:'JetBrains Mono',Consolas,monospace">${g}</svg>
+      <div class="vd-s">Now ${p.toFixed(0)}%: ${p > 70 ? 'high, options cost more than usual.' : p < 30 ? 'low, options are cheaper than usual.' : 'normal.'} IV rank ${x.rank.toFixed(0)}%.</div></div>`;
+  }
+  function ivpHover(card, x) {
+    const svg = card.querySelector('svg'), hv = svg.querySelector('.hv'), out = card.querySelector('.vo-ivn'), n = x.iv.length, { W, L, R } = IVP;
+    const say = i => { out.innerHTML = `<span class="dim">${x.dates[i]}</span> <b>${x.iv[i].toFixed(1)}%</b> <b style="color:#22c55e">${x.pct[i].toFixed(0)}%</b>`; }; say(n - 1);
+    svg.onmousemove = e => { const r = svg.getBoundingClientRect(), i = Math.max(0, Math.min(n - 1, Math.round(((e.clientX - r.left) / r.width * W - L) / (W - L - R) * (n - 1)))), px = L + i * (W - L - R) / (n - 1); hv.setAttribute('x1', px); hv.setAttribute('x2', px); hv.style.display = ''; say(i); };
+    svg.onmouseleave = () => { hv.style.display = 'none'; say(n - 1); };
   }
   function volvolHtml(vv) {
     if (!vv || !vv.ok) return '';

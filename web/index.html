@@ -86,7 +86,6 @@ requestAnimationFrame(loop)})()})()</script><script src="splash-fx.js"></script>
       <button data-tab="chain" data-ws="quant">OPTIONS / GREEKS</button>
       <button data-tab="port" data-ws="quant">PORTFOLIO</button>
       <button data-tab="vol" data-ws="quant">VIX / VXN</button>
-      <button data-tab="rt" data-ws="futures"><span data-ic="bolt"></span>REALTIME</button>
       <button data-tab="paper" data-ws="futures" id="tab-paper-btn" style="display:none"><span data-ic="briefcase"></span>PAPER</button>
       <button data-tab="fp" data-ws="flow"><span data-ic="layers"></span>FOOTPRINT</button>
       <button data-tab="hm" data-ws="flow"><span data-ic="signal"></span>BOOKMAP + DOM</button>
@@ -177,8 +176,8 @@ requestAnimationFrame(loop)})()})()</script><script src="splash-fx.js"></script>
         <div class="chx-bar">
           <label>Underlying <input id="ch-sym" size="7" placeholder="auto"></label>
           <span class="chx-spot" id="ch-spot"></span>
-          <div class="chx-chips" id="ch-chips"></div>
-          <select id="ch-exp" style="display:none"></select><button id="ch-run" class="on">LOAD</button>
+          <label>Expiration <select id="ch-exp"></select></label>
+          <button id="ch-run" class="on">LOAD</button>
           <span class="chx-hint">Futures use their ETF proxy (NQ→QQQ, ES→SPY). IV and Greeks come from bid/ask mids. Click any row to read that option.</span>
         </div>
         <div class="chx-k5" id="ch-stats"></div>
