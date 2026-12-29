@@ -12,11 +12,13 @@ const WS = (() => {
   }
   { let ch = false; cws.forEach(c => { if (c.tabs && c.tabs.some(t => ['vwap', 'var', 'rt'].includes(t))) { c.tabs = c.tabs.filter(t => !['vwap', 'var', 'rt'].includes(t)); if (!c.tabs.length) c.tabs = ['signals']; ch = true; } }); if (ch) LS.set('rod.cws', cws); }   // the VWAP LAB and REALTIME tabs were removed
   if (cur === 'research') cur = 'futures';   // the RESEARCH button was removed; its tabs can be added to your own workspace with +
+  const lock = /[?&]pop=1/.test(location.search) ? cur : null;   // a window dragged to another monitor always stays on its own page
   const saveC = () => LS.set('rod.cws', cws), custom = () => cws.find(x => x.id === cur);
   const base = t => FUT_TABS.has(t) ? 'futures' : QUANT_TABS.has(t) ? 'quant' : FLOW_TABS.has(t) ? 'flow' : 'research';
   const of = t => { const c = custom(); return c && c.tabs.includes(t) ? cur : base(t); };
   const has = t => { const c = custom(); return c ? c.tabs.includes(t) : base(t) === cur; };
   const first = () => { const c = custom(); if (c) return c.tabs[0] || null; return cur === 'futures' ? 'signals' : cur === 'quant' ? 'surfx' : cur === 'flow' ? 'fp' : cur === 'world' ? null : 'lab'; };
+  const start = () => { const r = window.RESUME; if (r && r.tab && has(r.tab)) { if (r.open) showTabs(); return r.tab; } return first(); };   // after an update you come back to the tab you were on
   // MARKET page: under the chart there is one thin line of tabs. Click a tab: its panel opens. Click the chart or the same tab: it closes. PIN keeps it open.
   const solo = /[?&]solo=/.test(location.search), pinned = () => !!LS.get('rod.tabpin', false), noBar = () => !!LS.get('rod.tabbar.off', false);   // noBar: the line of tabs itself is hidden
   let tabsOpen = false, want = 0;
@@ -58,6 +60,7 @@ const WS = (() => {
   }
   function set(w, quiet) {
     if (w !== 'world' && !['futures', 'quant', 'flow', 'research'].includes(w) && !cws.find(x => x.id === w)) w = 'futures';
+    if (lock && w !== lock && (['world', 'futures', 'quant', 'flow'].includes(lock) || cws.find(x => x.id === lock))) { if (cur === lock) return; w = lock; }
     document.body.classList.add('ws-sw'); cur = w; LS.set('rod.ws', w); applyLayout();
     $$('#wsw button[data-ws]').forEach(b => b.classList.toggle('on', b.dataset.ws === w));
     renderC(); refresh();
@@ -99,8 +102,10 @@ const WS = (() => {
     bar.addEventListener('click', e => { if (e.target.closest('#ws-add')) { editor(null); return; } if (e.target.closest('.cws-e')) { editor(custom()); return; } const b = e.target.closest('button[data-ws]'); if (b) set(b.dataset.ws); });
     bar.addEventListener('contextmenu', e => { const b = e.target.closest('.cws'); if (b) { e.preventDefault(); const c = cws.find(x => x.id === b.dataset.ws); if (c) editor(c); } });
   }
-  return { toggleBar: () => setBar(noBar()), tabsHidden, showTabs, foldTabs, tabClick, set, of, has, first, refresh, applyLayout, wire, renderC, edit: c => editor(c || null), customs: () => cws, get cur() { return cur; } };
+  return { toggleBar: () => setBar(noBar()), tabsHidden, showTabs, foldTabs, tabClick, set, of, has, first, start, refresh, applyLayout, wire, renderC, edit: c => editor(c || null), customs: () => cws, get cur() { return cur; } };
 })();
+// start on the first tab of this page, before anything opens a tab (the default tab belongs to MARKET and would pull the window there)
+{ const f = WS.first(); if (f && !WS.has(S.tab)) S.tab = f; }
 
 
 const FX = (() => {
@@ -609,7 +614,7 @@ const FX = (() => {
     if (!LS.get('rod.hideFix', 0)) { H.watch = false; LS.set('rod.hideFix', 1); }   // the old minimize button saved the watchlist as hidden: show it once
     const applyHide = () => { document.body.classList.toggle('no-watch', H.watch); document.body.classList.toggle('no-quote', H.quote); $('#btn-watch').classList.toggle('on', !H.watch); LS.set('rod.hide', H); setTimeout(() => { if (typeof PC !== 'undefined') PC.redraw(); }, 60); };
     $('#btn-watch').onclick = () => { H.watch = !H.watch; applyHide(); }; applyHide();
-    WS.set(WS.cur, true);
+    WS.set(WS.cur, true); if (S.booted && WS.first()) setTimeout(() => openTab(WS.start()), 0);   // slow start: the app was ready before this file
     const lb = $('#btn-levels'); if (lb) {
       const sync = () => lb.classList.toggle('on', APC().levelsOn());
       lb.onclick = () => { const a = APC(); a.setLevels(a._st.levels, !a.levelsOn()); if (a.levelsOn() && a.onLevels) a.onLevels(); sync(); }; sync();

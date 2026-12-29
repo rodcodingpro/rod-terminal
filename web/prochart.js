@@ -208,7 +208,7 @@ const PC = (() => {
   }
 
   // ============================================================ state
-  const PID = (location.search.match(/[?&]pid=(\w+)/) || [])[1], INDK = PID ? 'qt.inds.' + PID : 'qt.inds';   // each LAYOUT chart keeps its own indicators
+  const PID = (location.search.match(/[?&]pid=(\w+)/) || [])[1], INDK = PID ? 'qt.inds.' + PID : /[?&]full=1/.test(location.search) ? 'qt.inds.w2' : 'qt.inds';   // each LAYOUT chart keeps its own indicators
   const st = {
     cv: null, d: null, meta: {}, inds: (() => { const v = LS.get(INDK, null) || LS.get('qt.inds', null); return !v || JSON.stringify(v) === OLD_DEFAULT_INDS ? JSON.parse(JSON.stringify(DEFAULT_INDS)) : v; })(), views: {}, view: null,
     tool: 'cursor', drawings: [], sel: null, creating: null, measure: null, magnet: LS.get('qt.magnet', false),

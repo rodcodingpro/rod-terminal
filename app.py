@@ -96,11 +96,20 @@ class Api:
         # pywebview walk the whole native window on the UI thread, which freezes the app ("not responding").
         self._window = None
         self._port = None
+        self._full = None                         # the second full window
 
     def popout(self, ws, x=None, y=None):
         """Open a workspace (MARKET, QUANT, ORDER FLOW, WORLD...) in its own window on another monitor."""
         try:
             names = {"futures": "MARKET", "quant": "QUANT", "flow": "ORDER FLOW", "world": "WORLD"}
+            ws, full = "".join(c for c in str(ws) if c.isalnum() or c in "_-")[:40], ws == "full"
+            if full and self._full is not None:            # already open: bring it to the front
+                try:
+                    self._full.restore()
+                    self._full.maximize()
+                    return True
+                except Exception:
+                    self._full = None
             scr = None
             try:
                 scrs = list(webview.screens)
@@ -117,7 +126,8 @@ class Api:
                 other = [s for s in scrs if not (s.x <= mx < s.x + s.width and s.y <= my < s.y + s.height)]
                 scr = (other or scrs)[0]
             px, py, pw, ph = (scr.x + 60, scr.y + 60, max(900, min(1500, scr.width - 120)), max(600, min(900, scr.height - 160))) if scr else (None, None, 1400, 850)
-            w = webview.create_window("Rod · " + names.get(ws, "WORKSPACE"), f"http://127.0.0.1:{self._port}/?pop=1&ws={ws}",
+            w = webview.create_window("Rod Terminal 2" if full else "Rod · " + names.get(ws, "WORKSPACE"),
+                                      f"http://127.0.0.1:{self._port}/?" + ("full=1" if full else f"pop=1&ws={ws}"),
                                       x=px, y=py, width=pw, height=ph, min_size=(800, 500), background_color="#05070a", js_api=self)
 
             def _max():
@@ -127,6 +137,12 @@ class Api:
                     log("maximize failed:", repr(e))
                 threading.Thread(target=set_window_icon, args=("Rod",), daemon=True).start()
             w.events.shown += _max
+            if full:
+                self._full = w
+
+                def _gone():
+                    self._full = None
+                w.events.closed += _gone
             return True
         except BaseException as e:
             log("popout failed:", repr(e))

@@ -12,6 +12,7 @@ pyhash, build, repo = h.hexdigest()[:16], int(os.environ.get("GITHUB_RUN_NUMBER"
 out = root / "out"; out.mkdir(exist_ok=True)
 (out / "version.json").write_text(json.dumps({"build": build, "pyhash": pyhash}))
 with zipfile.ZipFile(out / "web.zip", "w", zipfile.ZIP_DEFLATED) as z:
+    z.writestr("build.json", json.dumps({"build": build}))   # the app checks that it got the right file
     for p in (root / "web").rglob("*"):
         if p.is_file():
             z.write(p, p.relative_to(root / "web").as_posix())

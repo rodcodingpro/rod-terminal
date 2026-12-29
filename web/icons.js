@@ -32,6 +32,7 @@ const ICONS = {
   copy: '<rect x="8" y="8" width="12" height="12" rx="1.5"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/>',
   front: '<rect x="9" y="9" width="11" height="11"/><path d="M5 15V5h10"/>',
   back: '<rect x="4" y="4" width="11" height="11"/><path d="M9 20h11V9"/>',
+  screens: '<rect x="2" y="4" width="12" height="9"/><path d="M17 8h5v9H10v-1M16 17v3M12.5 20h7"/>',
   expand: '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>',
   wide: '<path d="M3 12h18M7 8l-4 4 4 4M17 8l4 4-4 4"/>',
   refresh: '<path d="M20 12a8 8 0 1 1-3-6.2M20 4v5h-5"/>',

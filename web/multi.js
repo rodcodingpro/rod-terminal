@@ -60,13 +60,15 @@ const MC = (() => {
     if (tf) { S.iv = p.tf; S.period = autoPeriod(p.tf); S.range = null; renderTF(); }
     if (p.s !== S.sym) setSymbol(p.s); else if (tf) chart();
   }
-  function follow() {
+  const POPW = /[?&]pop=1/.test(location.search);   // a dragged-out page keeps the symbol it came with; only a click on a chart changes it
+  function follow(click) {
+    if (POPW && click !== true) return;
     clearTimeout(ft); ft = setTimeout(() => {
       if (!S.booted || st.lay === '1' || !document.getElementById('p-chart').classList.contains('mc-on')) return;
       if (st.panes[act]) show(st.panes[act]);
     }, 30);
   }
-  const pick = i => { if (act !== i) { act = i; mark(); } follow(); };
+  const pick = i => { if (act !== i) { act = i; mark(); } follow(true); };
   function menu(btn) {
     document.querySelectorAll('.mc-menu').forEach(m => m.remove());
     const m = document.createElement('div'); m.className = 'mc-menu'; const r = btn.getBoundingClientRect(); m.style.top = r.bottom + 4 + 'px'; m.style.right = Math.max(8, innerWidth - r.right) + 'px';

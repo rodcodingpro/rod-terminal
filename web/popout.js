@@ -16,12 +16,9 @@
     const sp = document.getElementById('splash'); if (sp) sp.remove();
   }
 
-  // start on the first tab of this workspace (otherwise the default tab would pull the window back to MARKET)
-  setTimeout(() => { try { if (typeof WS !== 'undefined') { const f = WS.first(); if (f && !WS.has(S.tab)) S.tab = f; } } catch (e) { } }, 0);
-
   // ---------- same symbol in every window
   let bc = null; try { bc = new BroadcastChannel('rod-sync'); } catch (e) { }
-  if (bc && typeof setSymbol === 'function' && !Q.get('solo')) {
+  if (bc && typeof setSymbol === 'function' && !Q.get('solo') && Q.get('full') !== '1') {   // the second full window has its own symbol
     const orig = setSymbol; let mute = false;
     setSymbol = function (s) { const r = orig.apply(this, arguments); if (!mute) { try { bc.postMessage({ sym: S.sym }); } catch (e) { } } return r; };
     bc.onmessage = e => { const m = e.data || {}; if (m.sym && m.sym !== S.sym) { mute = true; try { window.__symSync = true; setSymbol(m.sym); } finally { mute = false; window.__symSync = false; } } };
@@ -29,12 +26,12 @@
 
   // ---------- open a workspace in a new window
   function popOut(ws, sx, sy) {
-    const dpr = window.devicePixelRatio || 1;
+    const dpr = window.devicePixelRatio || 1, full = ws === 'full'; LS.set('rod.popsym', S.sym);   // the new window starts on the same symbol
     try {
       if (window.pywebview && pywebview.api && pywebview.api.popout) { pywebview.api.popout(ws, sx == null ? null : Math.round(sx * dpr), sy == null ? null : Math.round(sy * dpr)); }
       else {
         const w = 1280, h = 800, l = sx == null ? screen.availLeft + screen.availWidth : Math.round(sx - w / 2), t = sy == null ? screen.availTop : Math.round(sy - h / 2);
-        const win = window.open(`${location.pathname}?pop=1&ws=${encodeURIComponent(ws)}`, '_blank', `popup=yes,left=${l},top=${t},width=${w},height=${h}`);
+        const win = window.open(location.pathname + (full ? '?full=1' : `?pop=1&ws=${encodeURIComponent(ws)}`), full ? 'rodfull' : '_blank', `popup=yes,left=${l},top=${t},width=${w},height=${h}`);
         if (!win) { if (window.UI && UI.toast) UI.toast('Your browser blocked the new window. Allow pop-ups for this page.'); return; }
       }
     } catch (e) { return; }
