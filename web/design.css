@@ -1054,7 +1054,7 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid 
 #topbar .cbtn.on{border-color:#555;color:#fff}
 /* make room: icon-only secondary buttons, tfbar never collapses */
 #topbar .tfbar{flex:none;overflow:visible;min-width:0}
-#topbar #btn-dup,#topbar #btn-appfull,#topbar #btn-watch{font-size:0;padding:0 11px;gap:0}
+#topbar #btn-appfull,#topbar #btn-watch{font-size:0;padding:0 11px;gap:0}
 #topbar #btn-appfull span,#topbar #btn-watch span{font-size:0}
 #topbar .wsw button{padding:0 11px}
 #topbar .cmd{flex:0 1 170px;min-width:120px}
@@ -1178,8 +1178,8 @@ body,#app,main,.panel,.card,.pane,#watch,.insights,.cx,[class*="panel"]{backgrou
 
 /* ===== compact top bar ===== */
 #topbar{height:46px;padding:0 14px;gap:10px}
-#topbar .cbtn,#topbar #btn-dup,#topbar #btn-appfull,#topbar #btn-watch{height:30px;border-radius:10px;font-size:11px}
-#topbar #btn-dup,#topbar #btn-appfull,#topbar #btn-watch{width:34px;padding:0}
+#topbar .cbtn,#topbar #btn-appfull,#topbar #btn-watch{height:30px;border-radius:10px;font-size:11px}
+#topbar #btn-appfull,#topbar #btn-watch{width:34px;padding:0}
 #topbar .intervals button{height:24px;min-width:28px;padding:0 7px;font-size:11.5px;border-radius:8px}
 #topbar #tf-more{height:24px;font-size:11.5px;padding:0 8px}
 #topbar .tfbar{padding:2px;border-radius:10px}
@@ -1189,9 +1189,9 @@ body,#app,main,.panel,.card,.pane,#watch,.insights,.cx,[class*="panel"]{backgrou
 #topbar .me-btn,#topbar #btn-me{width:28px;height:28px}
 #topbar .me-btn img,#topbar #btn-me img{width:28px;height:28px}
 #topbar .pbadge,#topbar #clock-ny{font-size:10.5px}
-#topbar #btn-dup,#topbar #btn-appfull,#topbar #btn-watch{font-size:0!important;display:inline-flex;align-items:center;justify-content:center}
+#topbar #btn-appfull,#topbar #btn-watch{font-size:0!important;display:inline-flex;align-items:center;justify-content:center}
 #topbar #btn-appfull *,#topbar #btn-watch *{font-size:0}
-#topbar #btn-dup svg,#topbar #btn-appfull svg,#topbar #btn-watch svg{width:16px;height:16px}
+#topbar #btn-appfull svg,#topbar #btn-watch svg{width:16px;height:16px}
 
 /* ===== smaller Insights squares + smaller watchlist rows ===== */
 #ins-cards .vd-c,.vd-c{padding:9px 12px;border-radius:9px}

@@ -550,7 +550,6 @@ function appFull() {   // the whole app, full screen (desktop app: native window
   if (document.fullscreenElement) document.exitFullscreen(); else if (document.documentElement.requestFullscreen) document.documentElement.requestFullscreen().catch(() => { });
 }
 $('#btn-appfull').onclick = appFull;
-{ const d = $('#btn-dup'); if (/[?&]pop=1/.test(location.search)) d.remove(); else d.onclick = () => ROD_POPOUT('full'); }
 document.addEventListener('keydown', e => { if (e.key === 'F11') { e.preventDefault(); appFull(); } });
 document.addEventListener('keydown', e => { if ((e.ctrlKey || e.metaKey) && e.key === ',') { e.preventDefault(); SETTINGS.open('account'); } });
 $('#wl-new').onclick = () => {

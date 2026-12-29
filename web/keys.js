@@ -47,7 +47,6 @@ const KEYS = (() => {
     if (solo || pop) return; const m = map(), on = SETTINGS.get().keysOn !== false;
     const put = (s, id) => { const b = $1(s); if (b) b.title = on && m[id] ? 'Quick key: ' + m[id] : ''; };
     [['futures', 'p_market'], ['quant', 'p_quant'], ['flow', 'p_flow'], ['world', 'p_world']].forEach(([w, id]) => put(`#wsw button[data-ws="${w}"]`, id));
-    { const d = $1('#btn-dup'); if (d) d.title = 'Open the whole app again on another monitor' + (on && m.dup ? ' (quick key: ' + m.dup + ')' : ''); }
     ALL.filter(a => a[0].startsWith('t_')).forEach(a => put(`#tabs button[data-tab="${a[0].slice(2)}"]`, a[0]));
   }
   // ---- Settings > Quick keys
