@@ -585,6 +585,12 @@ def make_handler(api: API, auth=None, store=None):
                     return self._send(200, b'{"ok":true}')
                 except Exception:
                     return self._send(400, b'{"error":"could not save"}')
+            if u.path == "/api/update_install":
+                org = self.headers.get("Origin")
+                if not self._authed() or not org or urlparse(org).netloc != self.headers.get("Host"):
+                    return self._send(403, b'{"error":"not allowed"}')         # only our own page may restart the app
+                from . import updater
+                return self._send(200, json.dumps(updater.install_now()).encode())
             if u.path in ("/api/rithmic/login", "/api/rithmic/logout"):
                 if not self._authed():
                     return self._send(401, b'{"error":"login"}')
