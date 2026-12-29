@@ -12,8 +12,8 @@ const KEYS = (() => {
   // [id, name, default key, what it does]
   const GROUPS = [
     ['Pages', [['p_market', 'Market', 'M', page('futures')], ['p_quant', 'Quant', 'A', page('quant')], ['p_flow', 'Order flow', 'F', page('flow')], ['p_world', 'World', 'W', page('world')], ['p_home', 'Start page', 'H', () => window.HOME && HOME.open()]]],
-    ['Market page', [['line', 'Hide or show the line of tabs', 'Q', () => { if (WS.cur === 'futures') WS.toggleBar(); }], ['t_signals', 'Insights', 'I', tab('signals')], ['t_board', 'Market board', 'B', tab('board')], ['t_gamma', 'Gamma exposure', 'G', tab('gamma')]]],
-    ['Quant page', [['t_surfx', 'Surfaces', 'S', tab('surfx')], ['t_qa', 'Quant analysis', 'D', tab('qa')], ['t_mc', 'Monte Carlo', 'C', tab('mc')], ['t_chain', 'Options / Greeks', 'O', tab('chain')], ['t_port', 'Portfolio', 'P', tab('port')], ['t_vol', 'VIX / VXN', 'V', tab('vol')]]],
+    ['Market page', [['line', 'Hide or show the line of tabs', 'Q', () => { if (WS.cur === 'futures') WS.toggleBar(); }], ['t_signals', 'Insights', 'I', tab('signals')], ['t_now', 'Right now', '', tab('now')], ['t_board', 'Market board', 'B', tab('board')], ['t_gamma', 'Gamma exposure', 'G', tab('gamma')]]],
+    ['Quant page', [['t_surfx', 'Surfaces', 'S', tab('surfx')], ['t_qa', 'Quant analysis', 'D', tab('qa')], ['t_mc', 'Monte Carlo', 'C', tab('mc')], ['t_chain', 'Options', 'O', tab('chain')], ['t_port', 'Portfolio', 'P', tab('port')], ['t_vol', 'VIX / VXN', 'V', tab('vol')]]],
     ['Order flow page', [['t_fp', 'Footprint', '', tab('fp')], ['t_hm', 'Bookmap + DOM', 'K', tab('hm')]]],
     ['Chart and trading', [['trade', 'Open or close the paper trading panel', 'T', () => { PAPER.togglePanel(); [0, 60, 250].forEach(t => setTimeout(() => { const f = document.activeElement; if (f && f.tagName === 'INPUT') f.blur(); }, t)); }], ['levels', 'Levels on the chart', 'L', () => click('#btn-levels')], ['ind', 'Indicators', 'N', () => click('#btn-ind')], ['replay', 'Replay', '', () => click('#btn-replay')], ['wide', 'Wide chart', '', () => click('#btn-wide')], ['full', 'Full screen chart', '', () => click('#btn-full')]]],
   ];

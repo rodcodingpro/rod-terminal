@@ -77,13 +77,14 @@ requestAnimationFrame(loop)})()})()</script><script src="splash-fx.js"></script>
   <section class="panel" id="p-bottom">
     <nav id="tabs">
       <button data-tab="signals" data-ws="futures" class="on"><span data-ic="signal"></span>INSIGHTS</button>
-      <button data-tab="board" data-ws="futures"><span data-ic="target"></span>MARKET BOARD</button>
+      <button data-tab="now" data-ws="futures"><span data-ic="signal"></span>RIGHT NOW</button>
+<button data-tab="board" data-ws="futures"><span data-ic="target"></span>MARKET BOARD</button>
       <button data-tab="gamma" data-ws="futures"><span data-ic="layers"></span>GAMMA EXPOSURE</button>
       
       <button data-tab="surfx" data-ws="quant">SURFACES</button>
       <button data-tab="qa" data-ws="quant">QUANT ANALYSIS</button>
       <button data-tab="mc" data-ws="quant">MONTE CARLO</button>
-      <button data-tab="chain" data-ws="quant">OPTIONS / GREEKS</button>
+      <button data-tab="chain" data-ws="quant">OPTIONS</button>
       <button data-tab="port" data-ws="quant">PORTFOLIO</button>
       <button data-tab="vol" data-ws="quant">VIX / VXN</button>
       <button data-tab="paper" data-ws="futures" id="tab-paper-btn" style="display:none"><span data-ic="briefcase"></span>PAPER</button>
@@ -102,7 +103,8 @@ requestAnimationFrame(loop)})()})()</script><script src="splash-fx.js"></script>
     <div class="tab on" id="tab-signals"><div id="sg-body" class="sg-body"><div class="note">Loading…</div></div></div>
     <div class="tab" id="tab-surfx"></div>
     <div class="tab" id="tab-board"><div id="bd-body" class="sg-body"><div class="note">Loading…</div></div></div>
-    <div class="tab" id="tab-gamma"><div id="gm-body" class="gm-body"><div class="note">Loading…</div></div></div>
+    <div class="tab" id="tab-now"><div id="now-body" class="sg-body nw"><div class="note">Loading…</div></div></div>
+<div class="tab" id="tab-gamma"><div id="gm-body" class="gm-body"><div class="note">Loading…</div></div></div>
     <div class="tab" id="tab-fp"></div>
     <div class="tab" id="tab-hm"></div>
     <div class="tab" id="tab-news"><div id="news"></div></div>
@@ -185,6 +187,7 @@ requestAnimationFrame(loop)})()})()</script><script src="splash-fx.js"></script>
           <div class="chx-card"><div class="chx-h"><h3>Implied volatility by strike</h3><label class="chx-opt"><input type="checkbox" id="ch-split"> show call / put IV</label></div><div id="ch-smile" class="chx-svg"></div><p class="chx-note">One line: the market's implied volatility at each strike (out-of-the-money options). The dashed line is what the stock really moved over the last 20 days.</p></div>
           <div class="chx-card" id="ch-sel"></div>
         </div>
+        <div class="chx-card" id="ch-calc"></div>
         <div class="chx-row">
           <div class="chx-card"><div class="chx-h"><h3>Greeks and flow by strike</h3><div class="chx-tabs" id="ch-mtabs"></div></div><div id="ch-bars" class="chx-svg"></div></div>
           <div class="chx-card"><div class="chx-h"><h3>ATM IV by expiry</h3></div><div id="ch-termc" class="chx-svg"></div><p class="chx-note" id="ch-termn"></p></div>
@@ -221,8 +224,9 @@ requestAnimationFrame(loop)})()})()</script><script src="splash-fx.js"></script>
 <script src="layout.js"></script>
 <script src="multi.js"></script>
 <script src="board.js"></script>
+<script src="now.js"></script>
 <script src="home.js"></script>
 <script src="keys.js"></script>
-<script>toolsInit(); futuresInit(); FLOW.init(); BOARD.init(); SFX.init(); hydrateIcons();</script>
+<script>toolsInit(); futuresInit(); FLOW.init(); BOARD.init(); NOWTAB.init(); SFX.init(); hydrateIcons();</script>
 </body>
 </html>

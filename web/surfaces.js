@@ -24,7 +24,11 @@ const SFX = (() => {
   const cmap = n => { const st = (MAPS[n] || MAPS.turbo).map(hex); return t => { t = Math.max(0, Math.min(1, t)); const x = t * (st.length - 1), i = Math.min(st.length - 2, Math.floor(x)), f = x - i, a = st[i], b = st[i + 1]; return [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f, a[2] + (b[2] - a[2]) * f]; }; };
 
   // ------------------------------------------------------------ surface catalogue
-  const OPT = (key, o) => (D, st) => { const O = D.opt; if (!O || !O.ok) return null; return Object.assign({ x: O.strikes, y: O.expiries.map((e, i) => `${sh(e)} (${Math.max(1, Math.round(O.T[i] * 365))}d)`), z: mat(O.grids[key]), xl: 'strike', yl: 'expiry', mark: O.spot, xf: f0 }, o(O)); };
+  function charmGrid(O) {   // delta change after one day, from the IV of every point and the real time left
+    if (O.grids.charm) return; const rt = O.expiries.map(e => OPTM.daysLeft(e) / 365);
+    O.grids.charm = O.grids.iv.map((row, i) => row.map((v, j) => nn(v) ? OPTM.charm(O.spot, O.strikes[j], rt[i], .0431, v / 100 * Math.sqrt(O.T[i] / rt[i])) : null));
+  }
+  const OPT = (key, o) => (D, st) => { const O = D.opt; if (!O || !O.ok) return null; if (key === 'charm') charmGrid(O); return Object.assign({ x: O.strikes, y: O.expiries.map((e, i) => `${sh(e)} (${Math.max(1, Math.round(O.T[i] * 365))}d)`), z: mat(O.grids[key]), xl: 'strike', yl: 'expiry', mark: O.spot, xf: f0 }, o(O)); };
   const CAT = [
     { g: 'OPTIONS', id: 'iv', n: 'Implied vol surface', get: OPT('iv', O => ({ zl: 'IV %', zf: pct })), d: 'How expensive options are, by strike (left to right) and expiry (front to back). The classic vol surface.' },
     { g: 'OPTIONS', id: 'skew', n: 'Skew surface', div: true, get: OPT('skew', O => ({ zl: 'IV minus ATM IV (vol points)', zf: v => (v >= 0 ? '+' : '') + f1(v) })), d: 'IV minus the at-the-money IV of the same expiry. Left side high = puts are expensive (fear of a drop).' },
@@ -34,6 +38,7 @@ const SFX = (() => {
     { g: 'OPTIONS', id: 'vega', n: 'Vega surface', get: OPT('vega', O => ({ zl: 'vega ($ per 1 vol pt)', zf: f2 })), d: 'Money made or lost when IV moves by 1 point. Long expiries carry the most vega.' },
     { g: 'OPTIONS', id: 'theta', n: 'Theta surface', div: true, get: OPT('theta', O => ({ zl: 'theta ($ per day)', zf: f2 })), d: 'Time decay per day. The most negative area is where options lose the most each day.' },
     { g: 'OPTIONS', id: 'vanna', n: 'Vanna surface', div: true, get: OPT('vanna', O => ({ zl: 'vanna (delta change per 1 vol pt)', zf: f3 })), d: 'How delta changes when vol changes. Drives dealer hedging flows when VIX / VXN moves.' },
+    { g: 'OPTIONS', id: 'charm', n: 'Charm surface', div: true, get: OPT('charm', O => ({ zl: 'charm (delta change after 1 day)', zf: f3 })), d: 'How delta changes when one day passes and nothing else moves. Strongest close to expiry. Drives dealer hedging into the close.' },
     { g: 'OPTIONS', id: 'volga', n: 'Vomma (volga) surface', div: true, get: OPT('volga', O => ({ zl: 'vomma (vega change per 1 vol pt)', zf: f3 })), d: 'How vega changes when vol changes: the convexity of vol. Large in the wings.' },
     { g: 'OPTIONS', id: 'pitm', n: 'Probability ITM surface', get: OPT('pitm', O => ({ zl: 'prob. finish in the money %', zf: v => (v * 100).toFixed(0) + '%' })), d: 'Model chance that the option ends in the money (risk-neutral).' },
     { g: 'OPTIONS', id: 'price', n: 'Option price surface', get: OPT('price', O => ({ zl: 'OTM option price $', zf: f2 })), d: 'Model price of the out-of-the-money option.' },
@@ -320,6 +325,9 @@ const SFX = (() => {
       } else if (id === 'vanna' || id === 'volga') {
         const w = id === 'vanna' ? 'delta' : 'vega', n = id === 'vanna' ? 'VANNA' : 'VOMMA';
         for (const [i, l] of [[iL, '5% LOWER STRIKE'], [i0, 'AT THE MONEY'], [iR, '5% HIGHER STRIKE']]) if (nn(g[0][i])) add(`${n} · ${l}`, sg(g[0][i], 3), `${at(i)} (${ex(0)}). If IV goes up 1 point, its ${w} changes by about this much.`);
+      } else if (id === 'charm') {
+        for (const [i, l] of [[iL, '5% LOWER STRIKE'], [i0, 'AT THE MONEY'], [iR, '5% HIGHER STRIKE']]) if (nn(g[0][i])) { const v = g[0][i]; add(`CHARM · ${l}`, sg(v, 3), `${at(i)} (${ex(0)}). After 1 day, with the same price, its delta changes by about ${sg(v, 3)}. Dealers who hold 1,000 of these adjust about ${fmt(Math.abs(v) * 100000, 0)} shares.`); }
+        if (far) add('FAR EXPIRY', sg(vB, 3), `Same strike (${ex(last)}). Charm is small when there is a lot of time left.`);
       } else if (id === 'pitm') {
         for (const [i, l] of [[iL, '5% LOWER STRIKE'], [i0, 'AT THE MONEY'], [iR, '5% HIGHER STRIKE']]) if (nn(g[0][i])) { const v = g[0][i] * 100; add(l, v < 1 ? 'under 1%' : v.toFixed(0) + '%', `Model chance that the ${at(i)} (${ex(0)}) ends in the money.`); }
       } else if (id === 'price') {

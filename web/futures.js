@@ -1,6 +1,6 @@
 /* Futures workspace: workspace switch, SIGNALS tab, GAMMA LEVELS tab, signal strip, chart level overlay.
    Everything here is a model estimate built from public data. It is not advice and it is not a guarantee. */
-const FUT_TABS = new Set(['signals', 'board', 'gamma', 'rt', 'paper']);
+const FUT_TABS = new Set(['signals', 'now', 'board', 'gamma', 'rt', 'paper']);
 const QUANT_TABS = new Set(['surfx', 'surf', 'qa', 'mc', 'chain', 'port', 'vol']);
 const FLOW_TABS = new Set(['fp', 'hm']);
 const WS = (() => {
