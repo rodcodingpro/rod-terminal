@@ -285,7 +285,7 @@ function autoPeriod(iv) {
   if (u === 'd') return k === 1 ? '2y' : '5y';
   return u === 'wk' ? '10y' : 'max';
 }
-function setTF(iv, period, range) { S.iv = iv; S.period = period || autoPeriod(iv); S.range = range || null; LS.set('rod.tf', [S.iv, S.period, S.range]); renderTF(); chart(); }
+function setTF(iv, period, range) { S.iv = iv; S.period = period || autoPeriod(iv); S.range = range || null; LS.set('rod.tf', [S.iv, S.period, S.range]); renderTF(); chart(); try { if (!SOLO && typeof MC !== 'undefined') MC.onTF(S.iv, S.period, S.range); } catch (e) { } }
 function renderTF() {
   $('#intervals').innerHTML = TF_FAV.map(iv => `<button data-tf="${iv}" class="${!S.range && S.iv === iv ? 'on' : ''}">${tfLabel(iv)}</button>`).join('') +
     (!S.range && !TF_FAV.includes(S.iv) ? `<button class="on">${tfLabel(S.iv)}</button>` : '');
@@ -596,7 +596,7 @@ window.addEventListener('keydown', e => { if (e.key === 'Escape' && document.bod
   $('#paper-badge').onclick = () => { WS.showTabs(); openTab('paper'); };
   clocks(); setInterval(clocks, 1000);
   SP(40); if (!SOLO) { status(); setInterval(status, 5000); watch(); setInterval(watch, 4000); } SP(90);
-  setSymbol(new URLSearchParams(location.search).get('s') || 'NQ=F');
+  setSymbol(new URLSearchParams(location.search).get('s') || 'NQ=F'); S.booted = true; try { if (!SOLO && typeof MC !== 'undefined') MC.follow(); } catch (e) { }
   (function qloop() { quote().finally(() => setTimeout(qloop, (window.PAPER && PAPER.fast && PAPER.fast()) ? 450 : 1000)); })(); if (!SOLO) setInterval(dom, 3000);
   setInterval(() => { if (!isDaily(S.iv)) chart(); }, 8000);
   if (!SOLO) { news(); setInterval(() => { if (S.tab === 'news') news(); }, 45000); }

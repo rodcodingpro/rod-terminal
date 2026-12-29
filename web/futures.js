@@ -45,7 +45,7 @@ const WS = (() => {
     let d = null;
     document.addEventListener('mousedown', e => { d = e.button === 0 && e.target.id === 'c-main' && typeof PC !== 'undefined' && PC._st.tool === 'cursor' && PC._st.extHot == null ? [e.clientX, e.clientY] : null; }, true);
     document.addEventListener('mouseup', e => { if (!d || Math.hypot(e.clientX - d[0], e.clientY - d[1]) > 4) { d = null; return; } d = null; if (solo && window.parent !== window) window.parent.postMessage('rod-fold', location.origin); else foldTabs(); }, true);
-    window.addEventListener('message', e => { if (e.origin === location.origin && e.data === 'rod-fold') foldTabs(); });   // LAYOUT: each small chart is its own page
+    window.addEventListener('message', e => { if (e.origin === location.origin && e.data === 'rod-fold' && !(typeof MC !== 'undefined' && MC.switched())) foldTabs(); });   // LAYOUT: each small chart is its own page
   }
   const applyLayout = t => { const c = custom(); document.body.dataset.ws = c ? base(t || first() || 'signals') : cur; document.body.classList.toggle('lab-nochart', !!(c && c.noChart)); paintTabs(); if (typeof layoutSoon === 'function') layoutSoon(); };
   // the PAPER tab only exists while a paper trade is open; it shows the live P&L
@@ -381,7 +381,8 @@ const FX = (() => {
     let rgd = null;
     let shd = null; const shSym = S.sym;
     getSharpe(shSym, force).then(x => { shd = x; const e = $('#sh-slot'); if (e && shSym === S.sym) e.innerHTML = sharpeHtml(x, shSym); }).catch(() => { });
-    try { [d, rd, rgd] = await Promise.all([getSignals(S.sym, force), getRead(und, force).catch(e => ({ ok: false, error: e.message })), (GAMMA_SYMS.has(S.sym) ? getRange(S.sym, force).catch(e => ({ ok: false, error: e.message })) : null)]); } catch (e) { body.innerHTML = `<div class="note">Signals error: ${e.message}</div>`; return; }
+    try { [d, rd, rgd] = await Promise.all([getSignals(S.sym, force), getRead(und, force).catch(e => ({ ok: false, error: e.message })), (GAMMA_SYMS.has(S.sym) ? getRange(S.sym, force).catch(e => ({ ok: false, error: e.message })) : null)]); } catch (e) { if (shSym !== S.sym) return; body.innerHTML = `<div class="note">Signals error: ${e.message}</div>`; return; }
+    if (shSym !== S.sym) return;   // you moved to another chart while this was loading
     d.read = rd;
     const c = d.composite, rg = d.regime, ma = d.ma, sz = d.sizing, m = c.metrics, bh = c.bh_metrics;
     const lab = c.label, rs = d.rule_stance;
@@ -512,7 +513,8 @@ const FX = (() => {
   const dist2 = (p, s) => ((p / s - 1) * 100 >= 0 ? '+' : '') + ((p / s - 1) * 100).toFixed(2) + '%';
   async function gammaTab(force) {
     const body = $('#gm-body'); body.innerHTML = '<div class="note">Loading option chains and computing dealer gamma...</div>'; $('#tab-note').textContent = '';
-    let d; try { d = await getGamma(S.sym, force); } catch (e) { d = { ok: false, retry: true }; }
+    const gsym = S.sym; let d; try { d = await getGamma(gsym, force); } catch (e) { d = { ok: false, retry: true }; }
+    if (gsym !== S.sym) return;
     clearTimeout(gammaTab._t); const again = () => { gammaTab._t = setTimeout(() => { if (S.tab === 'gamma' && !document.hidden) gammaTab(true); }, 30000); };
     if (!d.ok && (d.retry || /Yahoo/.test(d.error || ''))) { again(); body.innerHTML = '<div class="note">Yahoo is not sending option prices right now. This page tries again every 30 seconds.</div>'; return; }
     if (!d.ok) { body.innerHTML = `<div class="note">No gamma data for ${S.sym}: ${d.error || 'no option data'}. Try NQ=F, ES=F, YM=F, RTY=F, GC=F, CL=F, QQQ or SPY.</div>`; return; }

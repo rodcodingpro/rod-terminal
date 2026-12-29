@@ -9,8 +9,9 @@ const BOARD = (() => {
     const d = await api(`board?s=${encodeURIComponent(S.sym)}&tf=${st.tf}`); st.data[key] = { t: Date.now(), d }; return d;
   }
   async function tab(force) {
-    const body = $('#bd-body'); if (!body) return; body.innerHTML = '<div class="note">Computing 50+ readings...</div>'; let d;
-    try { d = await load(force); } catch (e) { body.innerHTML = `<div class="note">Board error: ${e.message}</div>`; return; }
+    const body = $('#bd-body'); if (!body) return; body.innerHTML = '<div class="note">Computing 50+ readings...</div>'; let d; const sym = S.sym, tf = st.tf, old = () => sym !== S.sym || tf !== st.tf;   // old: you moved to another chart while this was loading
+    try { d = await load(force); } catch (e) { if (old()) return; body.innerHTML = `<div class="note">Board error: ${e.message}</div>`; return; }
+    if (old()) return;
     if (!d.ok) { body.innerHTML = `<div class="note">${S.sym}: ${d.error || 'no data'}</div>`; return; }
     st.key = S.sym + '|' + st.tf; render(d);
   }
