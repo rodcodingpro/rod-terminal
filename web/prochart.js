@@ -208,16 +208,17 @@ const PC = (() => {
   }
 
   // ============================================================ state
+  const PID = (location.search.match(/[?&]pid=(\w+)/) || [])[1], INDK = PID ? 'qt.inds.' + PID : 'qt.inds';   // each LAYOUT chart keeps its own indicators
   const st = {
-    cv: null, d: null, meta: {}, inds: (() => { const v = LS.get('qt.inds', null); return !v || JSON.stringify(v) === OLD_DEFAULT_INDS ? JSON.parse(JSON.stringify(DEFAULT_INDS)) : v; })(), views: {}, view: null,
+    cv: null, d: null, meta: {}, inds: (() => { const v = LS.get(INDK, null) || LS.get('qt.inds', null); return !v || JSON.stringify(v) === OLD_DEFAULT_INDS ? JSON.parse(JSON.stringify(DEFAULT_INDS)) : v; })(), views: {}, view: null,
     tool: 'cursor', drawings: [], sel: null, creating: null, measure: null, magnet: LS.get('qt.magnet', false),
     levels: [], gex: null, showLevels: LS.get('qt.levels2', false), locked: false, hidden: false, legendMin: LS.get('qt.legendMin', false), mouse: null, drag: null, g: null, raf: 0, comp: [],
   };
   const RP = st.rp = { on: false, picking: false, full: null, cut: 0, playing: false, speed: 1, timer: 0, key: '' };
-  const saveInds = () => LS.set('qt.inds', st.inds);
-  // the same indicators on every chart (LAYOUT, second window): a change in one shows in the others right away
+  const saveInds = () => LS.set(INDK, st.inds);
+  // the same chart open in a second window: a change in one shows in the other right away (LAYOUT charts are separate)
   window.addEventListener('storage', e => {
-    if (e.key !== 'qt.inds' || !e.newValue || e.newValue === JSON.stringify(st.inds)) return;
+    if (e.key !== INDK || !e.newValue || e.newValue === JSON.stringify(st.inds)) return;
     try { const v = JSON.parse(e.newValue); if (!Array.isArray(v)) return; st.inds = v; recompute(); if (st.indEl && st.indEl.classList.contains('on')) buildIndPanel(st.indEl); } catch (x) { }
   });
   const HIST = { u: [], r: [], last: null };
