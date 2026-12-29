@@ -16,6 +16,7 @@ const KEYS = (() => {
     ['Quant page', [['t_surfx', 'Surfaces', 'S', tab('surfx')], ['t_qa', 'Quant analysis', 'D', tab('qa')], ['t_mc', 'Monte Carlo', 'C', tab('mc')], ['t_chain', 'Options', 'O', tab('chain')], ['t_port', 'Portfolio', 'P', tab('port')], ['t_vol', 'VIX / VXN', 'V', tab('vol')]]],
     ['Order flow page', [['t_fp', 'Footprint', '', tab('fp')], ['t_hm', 'Bookmap + DOM', 'K', tab('hm')]]],
     ['Chart and trading', [['trade', 'Open or close the paper trading panel', 'T', () => { PAPER.togglePanel(); [0, 60, 250].forEach(t => setTimeout(() => { const f = document.activeElement; if (f && f.tagName === 'INPUT') f.blur(); }, t)); }], ['levels', 'Levels on the chart', 'L', () => click('#btn-levels')], ['ind', 'Indicators', 'N', () => click('#btn-ind')], ['replay', 'Replay', '', () => click('#btn-replay')], ['wide', 'Wide chart', '', () => click('#btn-wide')], ['full', 'Full screen chart', '', () => click('#btn-full')]]],
+    ['Second monitor', [['dup', 'Open the whole app on another monitor', '', () => { if (!FULL2) ROD_POPOUT('full'); }]]],
   ];
   const ALL = GROUPS.flatMap(g => g[1]), DEF = Object.fromEntries(ALL.map(a => [a[0], a[2]]));
   const map = () => Object.assign({}, DEF, SETTINGS.get().keys || {}), name = id => (ALL.find(a => a[0] === id) || [])[1] || id;
@@ -46,6 +47,7 @@ const KEYS = (() => {
     if (solo || pop) return; const m = map(), on = SETTINGS.get().keysOn !== false;
     const put = (s, id) => { const b = $1(s); if (b) b.title = on && m[id] ? 'Quick key: ' + m[id] : ''; };
     [['futures', 'p_market'], ['quant', 'p_quant'], ['flow', 'p_flow'], ['world', 'p_world']].forEach(([w, id]) => put(`#wsw button[data-ws="${w}"]`, id));
+    { const d = $1('#btn-dup'); if (d) d.title = 'Open the whole app again on another monitor' + (on && m.dup ? ' (quick key: ' + m.dup + ')' : ''); }
     ALL.filter(a => a[0].startsWith('t_')).forEach(a => put(`#tabs button[data-tab="${a[0].slice(2)}"]`, a[0]));
   }
   // ---- Settings > Quick keys
