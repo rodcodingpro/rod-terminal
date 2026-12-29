@@ -70,7 +70,17 @@ function api(path) {            // same request already running -> share it (no 
 }
 const isDaily = iv => /(d|wk|mo)$/.test(iv);
 const tz = () => (window.SETTINGS ? SETTINGS.get().tz : 'America/New_York');
-const LS = { get(k, d) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch (e) { return d; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { } } };
+// ?full=1 = the second full window (another monitor). It keeps its own page, layout, time frame and symbol; everything else is shared
+const FULL2 = /[?&]full=1/.test(location.search), OWN2 = new Set(['rod.ws', 'rod.mc', 'rod.tf', 'rod.tabpin', 'rod.tabbar.off', 'rod.hide', 'rod.bcol']);
+const LS = {
+  get(k, d) { try { const v = (FULL2 && OWN2.has(k) ? localStorage.getItem(k + '.w2') : null) || localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch (e) { return d; } },
+  set(k, v) { try { localStorage.setItem(FULL2 && OWN2.has(k) ? k + '.w2' : k, JSON.stringify(v)); } catch (e) { } }
+};
+if (FULL2 && !localStorage.getItem('rod.mc.w2')) {   // first time: copy the layout. The copied charts get their own ids, so their indicators are separate
+  const m = LS.get('rod.mc', null), ids = {}; if (m) {
+    const fresh = p => { if (!p || !p.id) return; if (!ids[p.id]) { ids[p.id] = Date.now().toString(36) + Math.random().toString(36).slice(2, 7); const v = LS.get('qt.inds.' + p.id, null); if (v) LS.set('qt.inds.' + ids[p.id], v); } p.id = ids[p.id]; };
+    (m.panes || []).forEach(fresh); (m.own || []).forEach(o => (o.panes || []).forEach(fresh)); LS.set('rod.mc', m); }
+}
 const nyTime = (t, long) => {
   const d = new Date(t * 1000);
   const o = long ? (isDaily(S.iv) ? { year: 'numeric', month: 'short', day: '2-digit', timeZone: tz() } : { month: 'short', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false, timeZone: tz() })
@@ -539,6 +549,7 @@ function appFull() {   // the whole app, full screen (desktop app: native window
   if (document.fullscreenElement) document.exitFullscreen(); else if (document.documentElement.requestFullscreen) document.documentElement.requestFullscreen().catch(() => { });
 }
 $('#btn-appfull').onclick = appFull;
+{ const d = $('#btn-dup'); if (FULL2 || /[?&]pop=1/.test(location.search)) d.remove(); else d.onclick = () => ROD_POPOUT('full'); }
 document.addEventListener('keydown', e => { if (e.key === 'F11') { e.preventDefault(); appFull(); } });
 document.addEventListener('keydown', e => { if ((e.ctrlKey || e.metaKey) && e.key === ',') { e.preventDefault(); SETTINGS.open('account'); } });
 $('#wl-new').onclick = () => {
@@ -596,33 +607,61 @@ window.addEventListener('keydown', e => { if (e.key === 'Escape' && document.bod
   $('#paper-badge').onclick = () => { WS.showTabs(); openTab('paper'); };
   clocks(); setInterval(clocks, 1000);
   SP(40); if (!SOLO) { status(); setInterval(status, 5000); watch(); setInterval(watch, 4000); } SP(90);
-  setSymbol(new URLSearchParams(location.search).get('s') || 'NQ=F'); S.booted = true; try { if (!SOLO && typeof MC !== 'undefined') MC.follow(); } catch (e) { }
+  const RS = window.RESUME || {}; if (RS.sym && !/[?&]pop=1/.test(location.search)) S.sym = RS.sym;
+  setSymbol(new URLSearchParams(location.search).get('s') || RS.sym || (/[?&](pop|full)=1/.test(location.search) && LS.get('rod.popsym', null)) || 'NQ=F'); S.booted = true; try { if (!SOLO && typeof MC !== 'undefined') MC.follow(); } catch (e) { }
   (function qloop() { quote().finally(() => setTimeout(qloop, (window.PAPER && PAPER.fast && PAPER.fast()) ? 450 : 1000)); })(); if (!SOLO) setInterval(dom, 3000);
   setInterval(() => { if (!isDaily(S.iv)) chart(); }, 8000);
   if (!SOLO) { news(); setInterval(() => { if (S.tab === 'news') news(); }, 45000); }
-  const t = new URLSearchParams(location.search).get('tab'); { if (t) setTimeout(() => openTab(t), 0); else setTimeout(() => { const f = typeof WS !== 'undefined' ? WS.first() : null; if (f) openTab(f); else if (window.BOOT) BOOT.mark('view'); }, 0); };
+  const t = new URLSearchParams(location.search).get('tab'); { if (t) setTimeout(() => openTab(t), 0); else setTimeout(() => { const f = typeof WS !== 'undefined' ? WS.start() : null; if (f) openTab(f); else if (window.BOOT) BOOT.mark('view'); }, 0); };
   SP(100);
 })();
 
 // keep the page from ever sliding sideways/up (a dropdown or panel could scroll the hidden body)
 ['scroll'].forEach(ev => { window.addEventListener(ev, () => { if (window.scrollX || window.scrollY) window.scrollTo(0, 0); }, { passive: true }); document.addEventListener(ev, () => { const e = document.scrollingElement; if (e && (e.scrollLeft || e.scrollTop)) { e.scrollLeft = 0; e.scrollTop = 0; } }, { passive: true }); });
 
-// automatic updates: the app downloads new versions by itself (see terminal/updater.py); here we only tell the user
-(function () {
-  if (SOLO) return; let n = 0;
-  const t = setInterval(async () => {
-    if (++n > 40) return clearInterval(t);
+// automatic updates: the app looks for new versions while it is open (see terminal/updater.py).
+// New pages load by themselves when you stop using the app for a moment, and you come back to the same place.
+// A big update needs a restart: it only happens when you click the button.
+window.UPD = (function () {
+  if (SOLO) return null; let last = Date.now(), t0 = Date.now(), chip = null, want = false, IDLE = 20000, timer = 0;
+  ['pointerdown', 'pointermove', 'keydown', 'wheel'].forEach(k => window.addEventListener(k, () => { last = Date.now(); }, { passive: true, capture: true }));
+  window.addEventListener('message', e => { if (e.origin === location.origin && e.data === 'rod-busy') last = Date.now(); });   // LAYOUT: you are using one of the small charts
+  const typing = () => /INPUT|SELECT|TEXTAREA/.test((document.activeElement || {}).tagName || '') && Date.now() - last < 120000;
+  const keep = () => { try { return (typeof WS !== 'undefined' && WS.cur === 'flow') || APC().replayOn() || !!document.querySelector('#cws-modal,.wl-modal,#auth'); } catch (e) { return false; } };   // live order flow, a replay or an open window: only when you click
+  function show(txt, btn, fn) {
+    if (!chip) { chip = document.createElement('div'); chip.id = 'upd-chip'; chip.setAttribute('role', 'status'); chip.innerHTML = '<span></span><button type="button"></button>'; document.body.appendChild(chip); }
+    chip.firstChild.textContent = txt; const b = chip.lastChild; b.textContent = btn; b.style.display = btn ? '' : 'none'; b.onclick = fn;
+  }
+  function reload() {
+    if (!document.querySelector('#splash,#home')) try { sessionStorage.setItem('rod_resume', JSON.stringify({ sym: S.sym, tab: S.tab, open: typeof WS !== 'undefined' && !WS.tabsHidden() })); } catch (e) { }
+    location.reload();
+  }
+  function big(build) {
+    const d = document.createElement('div'); clearInterval(timer);
+    d.style.cssText = 'position:fixed;inset:0;z-index:99999;background:rgba(5,8,12,.92);display:flex;align-items:center;justify-content:center;flex-direction:column;gap:10px;color:#e8eef5;font:600 18px system-ui';
+    d.innerHTML = '<div>Updating Rod Terminal...</div><div style="font:400 14px system-ui;opacity:.7">Atualizando. A app vai reiniciar sozinha em alguns segundos / It will restart by itself in a few seconds.</div>';
+    document.body.appendChild(d);
+  }
+  let next = 0, busy = false;
+  async function tick() {
+    if (want && !keep() && !typing() && (document.hidden || Date.now() - last > IDLE)) { want = false; reload(); return; }
+    if (busy || Date.now() < next) return; busy = true; next = Date.now() + (Date.now() - t0 < 120000 ? 3000 : 20000);
     try {
-      const r = await fetch('/api/update_status'); if (!r.ok) return; const s = await r.json(); if (s.build != null && !/build \d+/.test(document.title)) document.title += ' · build ' + s.build; if (!s.ready) return;
-      clearInterval(t);
-      if (s.kind === 'web') { if (!sessionStorage.getItem('rod_upd_' + s.build)) { sessionStorage.setItem('rod_upd_' + s.build, 1); location.reload(); } return; }
-      const d = document.createElement('div');
-      d.style.cssText = 'position:fixed;inset:0;z-index:99999;background:rgba(5,8,12,.92);display:flex;align-items:center;justify-content:center;flex-direction:column;gap:10px;color:#e8eef5;font:600 18px system-ui';
-      d.innerHTML = '<div>Updating Rod Terminal...</div><div style="font:400 14px system-ui;opacity:.7">Atualizando. A app vai reiniciar sozinha em alguns segundos / It will restart by itself in a few seconds.</div>';
-      document.body.appendChild(d);
-    } catch (e) { }
-  }, 3000);
+      const r = await fetch('/api/update_status'); if (!r.ok) return; const s = await r.json(); if (s.build != null && !/build \d+/.test(document.title)) document.title += ' · build ' + s.build;
+      if (s.ready && s.kind === 'app') { big(s.build); return; }
+      if (s.ready && s.kind === 'web' && s.at * 1000 > performance.timeOrigin) {   // this page is older than the new files
+        if (!want) { want = true; if (Date.now() - t0 < 15000) { reload(); return; } show('New version ready. It loads when you stop for a moment.', 'Load now', reload); }
+      } else if (s.offer && !want) {
+        next = Date.now() + 3000;
+        if (s.busy) show('Downloading the update...', '', null);
+        else show(s.err || 'Big update ready. The app closes and opens again.', 'Restart now', () => { show('Downloading the update...', '', null); next = Date.now() + 1500; fetch('/api/update_install', { method: 'POST' }).catch(() => { }); });
+      }
+    } catch (e) { } finally { busy = false; }
+  }
+  timer = setInterval(tick, 1000);
+  return { tick, set idle(v) { IDLE = v; } };
 })();
+if (SOLO && window.parent !== window) { let q = 0; ['pointerdown', 'pointermove', 'keydown', 'wheel'].forEach(k => window.addEventListener(k, () => { if (Date.now() - q > 2000) { q = Date.now(); window.parent.postMessage('rod-busy', location.origin); } }, { passive: true, capture: true })); }
 
 // Quant tabs: change any setting and it recalculates by itself (no RUN/LOAD click)
 (() => { let dt = 0; document.addEventListener('change', e => { const bar = e.target.closest && e.target.closest('.lb-bar'); if (!bar) return; if (!['mc', 'var', 'qa', 'port'].includes(S.tab)) return; const go = bar.querySelector('.lb-go'); if (!go) return; clearTimeout(dt); dt = setTimeout(() => go.click(), 500); }); })();
