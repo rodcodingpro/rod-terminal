@@ -42,7 +42,7 @@
   function btn() { const b = document.getElementById('topbar'); if (!b || document.getElementById('btn-home')) return; const x = document.createElement('button'); x.id = 'btn-home'; x.className = 'cbtn'; x.title = 'Home'; x.innerHTML = '<span data-ic="grid"></span>'; x.onclick = open; b.insertBefore(x, b.firstChild); if (typeof hydrateIcons === 'function') hydrateIcons(b); }
   function boot() {
     btn();
-    if (localStorage.getItem(KEY) === 'off' || window.RESUME || /[?&]full=1/.test(location.search)) return;   // RESUME: the page reloaded itself for an update
+    if (localStorage.getItem(KEY) === 'off' || window.RESUME || /[?&]full=\d/.test(location.search)) return;   // RESUME: the page reloaded itself for an update
     const t0 = Date.now(); (function w() { if (document.getElementById('splash') && Date.now() - t0 < 100000) { setTimeout(w, 200); return; } setTimeout(open, 250); })();
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot();

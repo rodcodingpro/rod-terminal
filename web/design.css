@@ -1357,3 +1357,4 @@ body.mc-drag iframe{pointer-events:none}body.mc-drag{user-select:none}body.mc-dv
 .oc-l{display:inline-block;width:18px;border-top:2.5px solid #fff;vertical-align:middle}.oc-l.e{border-top:2px dashed #f59e0b}
 @media(max-width:1000px){.nw-r,.nw-z,.oc-w{grid-template-columns:minmax(0,1fr)}.nw-top{flex-wrap:wrap}}
 #upd-chip{position:fixed;right:18px;bottom:18px;z-index:9000;display:flex;align-items:center;gap:12px;padding:9px 10px 9px 16px;border:1px solid #3a3a3a;border-radius:10px;background:#141414;color:#f2f2f2;font-size:13px;box-shadow:0 8px 30px rgba(0,0,0,.55)}#upd-chip button{height:30px;padding:0 14px;border:0;border-radius:8px;background:#f2f2f2;color:#000;font-weight:600;font-size:13px;cursor:pointer}
+.mc-pane::before{content:'Loading chart\2026';position:absolute;inset:0;display:grid;place-items:center;color:#8b8f97;font-size:12px;pointer-events:none}.mc-pane .mc-h,.mc-pane iframe{position:relative}.mc-pane iframe{background:transparent}

@@ -70,13 +70,14 @@ function api(path) {            // same request already running -> share it (no 
 }
 const isDaily = iv => /(d|wk|mo)$/.test(iv);
 const tz = () => (window.SETTINGS ? SETTINGS.get().tz : 'America/New_York');
-// ?full=1 = the second full window (another monitor). It keeps its own page, layout, time frame and symbol; everything else is shared
-const FULL2 = /[?&]full=1/.test(location.search), OWN2 = new Set(['rod.ws', 'rod.mc', 'rod.tf', 'rod.tabpin', 'rod.tabbar.off', 'rod.hide', 'rod.bcol']);
+// ?full=1, 2, 3... = one more full window (another monitor). Each keeps its own page, layout, time frame and symbol; everything else is shared
+const FULL2 = +(location.search.match(/[?&]full=(\d+)/) || [])[1] || 0, W2 = '.w' + (FULL2 + 1), OWN2 = new Set(['rod.ws', 'rod.mc', 'rod.tf', 'rod.tabpin', 'rod.tabbar.off', 'rod.hide', 'rod.bcol']);
 const LS = {
-  get(k, d) { try { const v = (FULL2 && OWN2.has(k) ? localStorage.getItem(k + '.w2') : null) || localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch (e) { return d; } },
-  set(k, v) { try { localStorage.setItem(FULL2 && OWN2.has(k) ? k + '.w2' : k, JSON.stringify(v)); } catch (e) { } }
+  get(k, d) { try { const v = (FULL2 && OWN2.has(k) ? localStorage.getItem(k + W2) : null) || localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch (e) { return d; } },
+  set(k, v) { try { localStorage.setItem(FULL2 && OWN2.has(k) ? k + W2 : k, JSON.stringify(v)); } catch (e) { } }
 };
-if (FULL2 && !localStorage.getItem('rod.mc.w2')) {   // first time: copy the layout. The copied charts get their own ids, so their indicators are separate
+if (FULL2 && navigator.locks) navigator.locks.request('rod-full-' + FULL2, { ifAvailable: true }, l => l && new Promise(() => { }));   // says that this window number is in use, until it closes
+if (FULL2 && !localStorage.getItem('rod.mc' + W2)) {   // first time: copy the layout. The copied charts get their own ids, so their indicators are separate
   const m = LS.get('rod.mc', null), ids = {}; if (m) {
     const fresh = p => { if (!p || !p.id) return; if (!ids[p.id]) { ids[p.id] = Date.now().toString(36) + Math.random().toString(36).slice(2, 7); const v = LS.get('qt.inds.' + p.id, null); if (v) LS.set('qt.inds.' + ids[p.id], v); } p.id = ids[p.id]; };
     (m.panes || []).forEach(fresh); (m.own || []).forEach(o => (o.panes || []).forEach(fresh)); LS.set('rod.mc', m); }
@@ -549,7 +550,7 @@ function appFull() {   // the whole app, full screen (desktop app: native window
   if (document.fullscreenElement) document.exitFullscreen(); else if (document.documentElement.requestFullscreen) document.documentElement.requestFullscreen().catch(() => { });
 }
 $('#btn-appfull').onclick = appFull;
-{ const d = $('#btn-dup'); if (FULL2 || /[?&]pop=1/.test(location.search)) d.remove(); else d.onclick = () => ROD_POPOUT('full'); }
+{ const d = $('#btn-dup'); if (/[?&]pop=1/.test(location.search)) d.remove(); else d.onclick = () => ROD_POPOUT('full'); }
 document.addEventListener('keydown', e => { if (e.key === 'F11') { e.preventDefault(); appFull(); } });
 document.addEventListener('keydown', e => { if ((e.ctrlKey || e.metaKey) && e.key === ',') { e.preventDefault(); SETTINGS.open('account'); } });
 $('#wl-new').onclick = () => {
@@ -608,7 +609,7 @@ window.addEventListener('keydown', e => { if (e.key === 'Escape' && document.bod
   clocks(); setInterval(clocks, 1000);
   SP(40); if (!SOLO) { status(); setInterval(status, 5000); watch(); setInterval(watch, 4000); } SP(90);
   const RS = window.RESUME || {}; if (RS.sym && !/[?&]pop=1/.test(location.search)) S.sym = RS.sym;
-  setSymbol(new URLSearchParams(location.search).get('s') || RS.sym || (/[?&](pop|full)=1/.test(location.search) && LS.get('rod.popsym', null)) || 'NQ=F'); S.booted = true; try { if (!SOLO && typeof MC !== 'undefined') MC.follow(); } catch (e) { }
+  setSymbol(new URLSearchParams(location.search).get('s') || RS.sym || (/[?&](pop|full)=\d/.test(location.search) && LS.get('rod.popsym', null)) || 'NQ=F'); S.booted = true; try { if (!SOLO && typeof MC !== 'undefined') MC.follow(); } catch (e) { }
   (function qloop() { quote().finally(() => setTimeout(qloop, (window.PAPER && PAPER.fast && PAPER.fast()) ? 450 : 1000)); })(); if (!SOLO) setInterval(dom, 3000);
   setInterval(() => { if (!isDaily(S.iv)) chart(); }, 8000);
   if (!SOLO) { news(); setInterval(() => { if (S.tab === 'news') news(); }, 45000); }

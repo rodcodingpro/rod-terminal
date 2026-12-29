@@ -104,14 +104,23 @@ const MC = (() => {
     const o = own(id); if (!o) return; if (st.lay === id) setLayout('1');
     o.panes.forEach(forget); st.own = st.own.filter(x => x !== o); save();
   }
+  // the charts load only when this window really shows the chart page: a window on QUANT does not load (and update) three charts nobody sees
+  let wait = false, ro = null;
+  const shown = pc => pc.offsetWidth > 0 && pc.offsetHeight > 0;
+  function later(pc) { wait = true; if (ro) return; const go = () => { if (wait && shown(pc)) { wait = false; render(); } }; ro = new ResizeObserver(go); ro.observe(pc); setInterval(go, 700); }
+  // a chart that did not start after a while is loaded again (twice at most)
+  function rescue(host) {
+    host.querySelectorAll('.mc-pane iframe').forEach(f => { let n = 0; const look = () => { if (!f.isConnected) return; let ok = false; try { ok = f.contentWindow.eval('typeof S!=="undefined"&&!!S.booted'); } catch (e) { } if (ok || n++ >= 2) return; f.src = f.src; setTimeout(look, 20000); }; setTimeout(look, 20000); });
+  }
   function render() {
     const host = document.getElementById('mc'), pc = document.getElementById('p-chart'), B = boxes(), btn = document.getElementById('btn-layout');
     if (!B || st.lay === '1') { pc.classList.remove('mc-on'); host.innerHTML = ''; btn && btn.classList.remove('on'); setTimeout(() => window.dispatchEvent(new Event('resize')), 50); return; }
     pc.classList.add('mc-on'); btn && btn.classList.add('on');
     while (st.panes.length < B.length) st.panes.push(seed(st.panes.length));
     st.panes.forEach(p => { p.s = realSym(p.s); giveId(p); }); save();
+    if (!shown(pc)) { host.innerHTML = ''; later(pc); return; } wait = false;
     host.innerHTML = st.panes.slice(0, B.length).map((p, i) => `<div class="mc-pane" data-i="${i}"><div class="mc-h"><input value="${esc(p.s)}" spellcheck="false" title="Type a symbol and press Enter">${TFS.map(t => `<button class="mini ${p.tf === t ? 'on' : ''}" data-tf="${t}">${t}</button>`).join('')}<button class="mini x" data-x="1" title="Close this chart">x</button></div><iframe src="${url(p)}"></iframe></div>`).join('');
-    place(B, true); if (act >= B.length) act = 0; mark(); follow();
+    place(B, true); if (act >= B.length) act = 0; mark(); follow(); rescue(host);
   }
   function place(B, redo) {   // only moves the boxes: the charts inside keep running
     const host = document.getElementById('mc'), px = (v, end) => v <= EPS || v >= 100 - EPS ? 0 : end ? -3 : 3;

@@ -12,7 +12,8 @@ const WS = (() => {
   }
   { let ch = false; cws.forEach(c => { if (c.tabs && c.tabs.some(t => ['vwap', 'var', 'rt'].includes(t))) { c.tabs = c.tabs.filter(t => !['vwap', 'var', 'rt'].includes(t)); if (!c.tabs.length) c.tabs = ['signals']; ch = true; } }); if (ch) LS.set('rod.cws', cws); }   // the VWAP LAB and REALTIME tabs were removed
   if (cur === 'research') cur = 'futures';   // the RESEARCH button was removed; its tabs can be added to your own workspace with +
-  const lock = /[?&]pop=1/.test(location.search) ? cur : null;   // a window dragged to another monitor always stays on its own page
+  if (/[?&]solo=/.test(location.search)) cur = 'futures';   // a small LAYOUT chart is always a chart, whatever page the app was on (it hid itself when the app was on QUANT)
+  const lock = /[?&](pop=1|solo=)/.test(location.search) ? cur : null;   // a window dragged to another monitor always stays on its own page
   const saveC = () => LS.set('rod.cws', cws), custom = () => cws.find(x => x.id === cur);
   const base = t => FUT_TABS.has(t) ? 'futures' : QUANT_TABS.has(t) ? 'quant' : FLOW_TABS.has(t) ? 'flow' : 'research';
   const of = t => { const c = custom(); return c && c.tabs.includes(t) ? cur : base(t); };
