@@ -35,6 +35,7 @@ async function dataOk(ok) {     // red banner when prices stop: first find out i
   _bad = sym; staleBar(own.last > 0 ? `No new prices for ${sym} right now. Trying again by itself.` : badText(sym));
 }
 // a small chart of a LAYOUT: only the chart, its live price and its gamma levels. No tabs, news, watchlist or order book.
+const PANEL = /[?&]panel=1/.test(location.search);   // one panel of MY SCREENS (desk.html)
 const SOLO = /[?&]solo=/.test(location.search) && !/[?&]tab=/.test(location.search);
 // The browser sends at most 6 requests at a time, shared by ALL charts on the screen. Candles go first, then live prices; slow work waits.
 const GATE = (() => {
@@ -58,8 +59,9 @@ function api(path) {            // same request already running -> share it (no 
   const ctl = new AbortController(); let to = 0;
   const p = GATE.add(window, path, async () => {
     to = setTimeout(() => ctl.abort(), 90000);
-    const r = await fetch('/api/' + path, { signal: ctl.signal });
-    const j = await r.json();
+    let sh = null; if (PANEL) try { sh = window.parent.__share || null; } catch (e) { }   // many panels, same question: the screen asks once
+    const r = sh ? await sh(path) : await fetch('/api/' + path, { signal: ctl.signal });
+    const j = sh ? JSON.parse(r.text) : await r.json();
     if (r.ok && window.BOOT) BOOT.mark('srv');
     if (r.status === 401 && AUTH.me) { location.reload(); }
     if (!r.ok || j.error) throw new Error(j.error || r.status);
@@ -531,7 +533,7 @@ async function openTab(t) {
   if (['mc', 'var', 'qa'].includes(t)) setTimeout(() => { const b = document.querySelector('#tab-' + t + ' .lb-go'); const k = t + '|' + S.sym; if (b && openTab._auto !== k) { openTab._auto = k; b.click(); } }, 350);   // Quant tabs run by themselves
   if (window.BOOT && !openTab._first) { openTab._first = 1; BOOT.mark('view'); }
 }
-function userSymbol(s) { setSymbol(s); try { if (typeof MC !== 'undefined' && MC.onTop) MC.onTop(S.sym); } catch (e) { } }
+function userSymbol(s) { setSymbol(s); if (PANEL) window.parent.postMessage({ rodSym: S.sym }, location.origin); try { if (typeof MC !== 'undefined' && MC.onTop) MC.onTop(S.sym); } catch (e) { } }
 function setSymbol(s) {
   S.sym = realSym(s); _bad = ''; _fails = 0; _probeT = 0; staleBar(''); if (window.PAPER) PAPER.renderTicket(); $('#symbol').value = S.sym; $('#chart-title').innerHTML = LOGOS.html(S.sym, 22) + `<span>${S.sym}</span><small class="ct-name">${LOGOS.name(S.sym)}</small>`; document.title = `${S.sym} · Rod`;
   $$('#watch tr').forEach(tr => tr.classList.toggle('sel', tr.dataset.s === S.sym));
@@ -594,6 +596,10 @@ $('#btn-wide').onclick = () => { document.body.classList.toggle('wide'); $('#btn
 $('#btn-full').onclick = chartFull;
 window.addEventListener('keydown', e => { if (e.key === 'Escape' && document.body.classList.contains('chartfull')) chartFull(); });
 
+if (PANEL) {
+  document.body.classList.add('panelv', 'pk-' + (new URLSearchParams(location.search).get('kind') || 'chart')); if (!SOLO) document.body.classList.add('theater');
+  window.ROD_PANEL = { ready: () => !!S.booted, sym: s => { if (realSym(s) !== S.sym) setSymbol(s); }, tf: iv => setTF(iv), real: realSym, ind: () => PC.toggleIndicators(), lev: () => $('#btn-levels').click() };
+}
 (async function boot() {
   const Q = new URLSearchParams(location.search); if (Q.get('solo')) { document.body.classList.add('solo', 'wide'); LS.set = () => { }; }
   else await AUTH.gate();
@@ -610,9 +616,9 @@ window.addEventListener('keydown', e => { if (e.key === 'Escape' && document.bod
   const RS = window.RESUME || {}; if (RS.sym && !/[?&]pop=1/.test(location.search)) S.sym = RS.sym;
   setSymbol(new URLSearchParams(location.search).get('s') || RS.sym || (/[?&](pop|full)=\d/.test(location.search) && LS.get('rod.popsym', null)) || 'NQ=F'); S.booted = true; try { if (!SOLO && typeof MC !== 'undefined') MC.follow(); } catch (e) { }
   (function qloop() { quote().finally(() => setTimeout(qloop, (window.PAPER && PAPER.fast && PAPER.fast()) ? 450 : 1000)); })(); if (!SOLO) setInterval(dom, 3000);
-  setInterval(() => { if (!isDaily(S.iv)) chart(); }, 8000);
+  setInterval(() => { if (!isDaily(S.iv) && !(PANEL && !SOLO)) chart(); }, 8000);
   if (!SOLO) { news(); setInterval(() => { if (S.tab === 'news') news(); }, 45000); }
-  const t = new URLSearchParams(location.search).get('tab'); { if (t) setTimeout(() => openTab(t), 0); else setTimeout(() => { const f = typeof WS !== 'undefined' ? WS.start() : null; if (f) openTab(f); else if (window.BOOT) BOOT.mark('view'); }, 0); };
+  const t = new URLSearchParams(location.search).get('tab'); { if (t) { const go = () => setTimeout(() => openTab(t), 0); if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', go); else go(); } else setTimeout(() => { const f = typeof WS !== 'undefined' ? WS.start() : null; if (f) openTab(f); else if (window.BOOT) BOOT.mark('view'); }, 0); };
   SP(100);
 })();
 
@@ -623,7 +629,7 @@ window.addEventListener('keydown', e => { if (e.key === 'Escape' && document.bod
 // New pages load by themselves when you stop using the app for a moment, and you come back to the same place.
 // A big update needs a restart: it only happens when you click the button.
 window.UPD = (function () {
-  if (SOLO) return null; let last = Date.now(), t0 = Date.now(), chip = null, want = false, IDLE = 20000, timer = 0;
+  if (SOLO || PANEL) return null; let last = Date.now(), t0 = Date.now(), chip = null, want = false, IDLE = 20000, timer = 0;
   ['pointerdown', 'pointermove', 'keydown', 'wheel'].forEach(k => window.addEventListener(k, () => { last = Date.now(); }, { passive: true, capture: true }));
   window.addEventListener('message', e => { if (e.origin === location.origin && e.data === 'rod-busy') last = Date.now(); });   // LAYOUT: you are using one of the small charts
   const typing = () => /INPUT|SELECT|TEXTAREA/.test((document.activeElement || {}).tagName || '') && Date.now() - last < 120000;
@@ -661,7 +667,7 @@ window.UPD = (function () {
   timer = setInterval(tick, 1000);
   return { tick, set idle(v) { IDLE = v; } };
 })();
-if (SOLO && window.parent !== window) { let q = 0; ['pointerdown', 'pointermove', 'keydown', 'wheel'].forEach(k => window.addEventListener(k, () => { if (Date.now() - q > 2000) { q = Date.now(); window.parent.postMessage('rod-busy', location.origin); } }, { passive: true, capture: true })); }
+if ((SOLO || PANEL) && window.parent !== window) { let q = 0; ['pointerdown', 'pointermove', 'keydown', 'wheel'].forEach(k => window.addEventListener(k, () => { if (Date.now() - q > 2000) { q = Date.now(); window.parent.postMessage('rod-busy', location.origin); } }, { passive: true, capture: true })); }
 
 // Quant tabs: change any setting and it recalculates by itself (no RUN/LOAD click)
 (() => { let dt = 0; document.addEventListener('change', e => { const bar = e.target.closest && e.target.closest('.lb-bar'); if (!bar) return; if (!['mc', 'var', 'qa', 'port'].includes(S.tab)) return; const go = bar.querySelector('.lb-go'); if (!go) return; clearTimeout(dt); dt = setTimeout(() => go.click(), 500); }); })();

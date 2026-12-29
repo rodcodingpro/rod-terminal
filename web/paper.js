@@ -69,6 +69,7 @@ const PAPER = (() => {
   }
   function modify(id, price) { const o = A.orders.find(x => x.id === id); if (!o) return; const v = roundTick(price, o.sym), dt = v - o.price; o.price = v; for (const k of ['tp', 'sl']) if (o[k]) o[k] = roundTick(o[k] + dt, o.sym); save(); UI.toast(`Order #${id} moved to ${f2(o.price, dp(o.sym))}`, 'info'); check(o.sym); render(); }
   function check(sym) {
+    if (PANEL) return;   // the main window fills the orders
     const px = PX[sym]; if (px == null) return;
     const slip = cfg().slipTicks * spec(sym).tick;
     for (const o of [...A.orders]) {
@@ -116,7 +117,7 @@ const PAPER = (() => {
   async function fetchPx(sym) { try { const q = await api('quote?s=' + encodeURIComponent(sym) + '&book=0'); if (q.last != null) feed(sym, q.last); } catch (e) { } }
   function feed(sym, px) { if (px == null || !isFinite(px) || px <= 0) return; const old = PX[sym]; if (old != null && Math.abs(px / old - 1) > .03) { const o = OUT[sym]; if (!o || Math.abs(px / o - 1) > .01) { OUT[sym] = px; return; } } delete OUT[sym]; const ch = PX[sym] !== px; PX[sym] = px; PXT[sym] = Date.now(); if (A.orders.some(o => o.sym === sym)) check(sym); if (ch && (A.pos[sym] || sym === S.sym)) { renderTicket(); if (S.tab === 'paper') renderTab(); } }
   function symbols() { return [...new Set([...Object.keys(A.pos), ...A.orders.map(o => o.sym)])]; }
-  setInterval(() => { for (const s of symbols()) if (s !== S.sym && !(S.quotes[s] && Date.now() - (S.quotes[s]._t || 0) < 6000)) fetchPx(s); snap(); }, 4000);
+  setInterval(() => { if (PANEL) return; for (const s of symbols()) if (s !== S.sym && !(S.quotes[s] && Date.now() - (S.quotes[s]._t || 0) < 6000)) fetchPx(s); snap(); }, 4000);
 
   // ---------------------------------------------------------------- order panel (opens from the TRADE buttons)
   // The ticket remembers: the price of each order type, your own stop / target PRICES (want), and their distance from the entry (dist, saved per symbol).

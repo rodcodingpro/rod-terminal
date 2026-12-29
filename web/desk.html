@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="en" translate="no" class="notranslate">
+<head>
+<meta charset="utf-8">
+<meta name="google" content="notranslate">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rod · My screen</title>
+<link rel="icon" href="favicon-64.png?v=18" type="image/png" sizes="64x64">
+<link rel="stylesheet" href="desk.css">
+</head>
+<body>
+<header id="bar">
+  <img src="logo.svg" alt="" class="logo">
+  <input id="name" maxlength="24" spellcheck="false" autocomplete="off" aria-label="Screen name" title="Name of this screen">
+  <label class="sym" title="Changes every panel that has the link on">Symbol <input id="sym" spellcheck="false" autocomplete="off" aria-label="Symbol for all linked panels"></label>
+  <button id="add" class="main" type="button">+ Add panel</button>
+  <button id="even" type="button" title="Give every panel the same size">Same size</button>
+  <span class="grow"></span>
+  <span id="say" role="status"></span>
+  <button id="full" type="button" title="Full screen (F11)">Full screen</button>
+  <span id="clock"></span>
+</header>
+<main id="board"></main>
+<script src="desks.js"></script>
+<script src="desk.js"></script>
+</body>
+</html>

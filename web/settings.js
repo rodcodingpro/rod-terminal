@@ -236,7 +236,7 @@ const SETTINGS = (() => {
   const GROUPS = [
     ['You', [['account', 'Your account', 'Your photo, name and password.']]],
     ['Chart', [['symbol', 'Symbol', 'Chart type, candle colours and time zone.'], ['status', 'Status line', 'What you see in the top-left corner of the chart.'], ['scales', 'Scales & lines', 'Price labels and lines on the right side of the chart.'], ['canvas', 'Canvas', 'Chart background, grid, crosshair and margins.'], ['draw', 'Drawings', 'How new lines and shapes look and behave.']]],
-    ['App', [['look', 'Appearance', 'Colours and text size of the whole app.'], ['workspace', 'Workspace', 'What opens first and what is shown on screen.'], ['keys', 'Quick keys', 'One key opens a page, a tab or a tool. Click a key to change it.'], ['sounds', 'Alerts & sounds', 'Sounds for orders and alerts, and pop-up time.']]],
+    ['App', [['look', 'Appearance', 'Colours and text size of the whole app.'], ['workspace', 'Workspace', 'What opens first and what is shown on screen.'], ['screens', 'My screens', 'Build your own screens for each monitor, with the panels you want.'], ['keys', 'Quick keys', 'One key opens a page, a tab or a tool. Click a key to change it.'], ['sounds', 'Alerts & sounds', 'Sounds for orders and alerts, and pop-up time.']]],
     ['Trading', [['trade', 'Trading', 'Paper account costs, order defaults and what shows on the chart.'], ['signals', 'Insights & gamma', 'Volatility limits, position size and gamma levels.'], ['flow', 'Footprint & heatmap', 'How the order-flow charts are drawn.']]],
     ['More', [['world', 'World page', 'The globe, news tour, planes and ships.'], ['about', 'About', 'Data sources, backup and reset.']]],
   ];
@@ -298,6 +298,7 @@ const SETTINGS = (() => {
         h('Events') + sndRow('fillBuy', 'Buy order filled') + sndRow('fillSell', 'Sell order filled') + sndRow('profit', 'Position closed in profit') + sndRow('loss', 'Position closed at a loss') +
         sndRow('order', 'Order placed') + sndRow('cancel', 'Order cancelled') + sndRow('alert', 'Price alert') + sndRow('error', 'Error') + sndRow('button', 'Button clicks') +
         h('Notifications') + row('Pop-up duration', num('toastSecs', 'seconds'));
+      case 'screens': return '<div id="dk-set"></div>';
       case 'keys': return row(chk('keysOn', 'Use quick keys'), '') + '<p class="dim" id="qk-msg" role="status"></p><div id="qk"></div>';
       case 'draw': return h('New drawings') + row('Default colour & width', col('drawColor') + sel('drawWidth', [[1, '1px'], [1.5, '1.5px'], [2, '2px'], [3, '3px']])) +
         row(chk('keepTool', 'Keep the drawing tool selected after drawing'), '') + row(chk('hoverHighlight', 'Highlight a drawing when the mouse is over it'), '') +
@@ -336,7 +337,7 @@ const SETTINGS = (() => {
       // every heading gets one card with its rows
       main.querySelectorAll(':scope > .sh2').forEach(hd => { const c = document.createElement('div'); c.className = 'scard'; let n = hd.nextElementSibling; while (n && !n.matches('.sh2')) { const nx = n.nextElementSibling; c.appendChild(n); n = nx; } hd.after(c); });
       wrap.querySelector('#tpl').style.visibility = id === 'account' || id === 'about' ? 'hidden' : '';   // templates do not touch the account
-      bind(main); if (id === 'account') AUTH.renderAccount(main.querySelector('#acct')); if (window.KEYS) { KEYS.cancel(); if (id === 'keys') KEYS.render(main.querySelector('#qk')); }
+      bind(main); if (id === 'account') AUTH.renderAccount(main.querySelector('#acct')); if (window.KEYS) { KEYS.cancel(); if (id === 'keys') KEYS.render(main.querySelector('#qk')); } if (id === 'screens') DESKS.render(main.querySelector('#dk-set'));
       main.scrollTop = y;
     }
     function bind(main) {

@@ -721,7 +721,7 @@ function toolsInit() {
   // BIG SCREEN: the tools panel takes the whole window (no watchlist, no chart, no side panel). Esc or the same button leaves.
   const theater = on => { const b = document.body; on = on === undefined ? !b.classList.contains('theater') : on; b.classList.toggle('theater', on); b.classList.toggle('maxi', on); b.classList.toggle('wide', on); $('#theater').classList.toggle('on', on); $('#maxi').classList.remove('on'); [60, 250, 600].forEach(t => setTimeout(() => { try { chart(); if (S.tab !== 'news') openTab(S.tab); } catch (e) { } window.dispatchEvent(new Event('resize')); }, t)); };
   $('#theater').onclick = () => theater();
-  document.addEventListener('keydown', e => { if (e.key === 'Escape' && document.body.classList.contains('theater') && !document.querySelector('.qt-full')) theater(false); });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && !PANEL && document.body.classList.contains('theater') && !document.querySelector('.qt-full')) theater(false); });
   $('#maxi').onclick = () => { document.body.classList.toggle('maxi'); $('#maxi').classList.toggle('on'); setTimeout(() => { chart(); if (S.tab !== 'news') openTab(S.tab); }, 50); };
   Object.assign(TABS, {
     rt: async () => { if (!RT.ws && !RT.poll) rtConnect(); },

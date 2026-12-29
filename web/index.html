@@ -4,7 +4,7 @@
 <meta name="google" content="notranslate">
 <meta http-equiv="Content-Language" content="en">
 <meta charset="utf-8">
-<script>/* another full window: the app opens it as ?pop=1&ws=fullN, the page works with ?full=N */(function(){var m=/[?&]ws=full(\d+)/.exec(location.search);if(m)history.replaceState(null,"",location.pathname+"?full="+m[1])})()</script>
+<script>/* another full window: the app opens it as ?pop=1&ws=fullN, the page works with ?full=N */(function(){var k=/[?&]ws=desk_(\w+)/.exec(location.search);if(k){location.replace("desk.html?id="+k[1]);return}var m=/[?&]ws=full(\d+)/.exec(location.search);if(m)history.replaceState(null,"",location.pathname+"?full="+m[1])})()</script>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Rod Terminal</title>
 <link rel="icon" href="favicon-64.png?v=18" type="image/png" sizes="64x64"><link rel="apple-touch-icon" href="favicon-180.png?v=18">
@@ -212,6 +212,7 @@ requestAnimationFrame(loop)})()})()</script><script src="splash-fx.js"></script>
 <script src="auth.js"></script>
 <script src="app.js"></script>
 <script src="popout.js"></script>
+<script src="desks.js"></script>
 <script src="tools.js"></script>
 <script src="labs.js"></script>
 <script src="port.js"></script>

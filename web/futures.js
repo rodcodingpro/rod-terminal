@@ -18,7 +18,8 @@ const WS = (() => {
   const base = t => FUT_TABS.has(t) ? 'futures' : QUANT_TABS.has(t) ? 'quant' : FLOW_TABS.has(t) ? 'flow' : 'research';
   const of = t => { const c = custom(); return c && c.tabs.includes(t) ? cur : base(t); };
   const has = t => { const c = custom(); return c ? c.tabs.includes(t) : base(t) === cur; };
-  const first = () => { const c = custom(); if (c) return c.tabs[0] || null; return cur === 'futures' ? 'signals' : cur === 'quant' ? 'surfx' : cur === 'flow' ? 'fp' : cur === 'world' ? null : 'lab'; };
+  const ptab = PANEL && new URLSearchParams(location.search).get('tab');   // a panel of MY SCREENS has one fixed tab
+  const first = () => { if (ptab) return ptab; const c = custom(); if (c) return c.tabs[0] || null; return cur === 'futures' ? 'signals' : cur === 'quant' ? 'surfx' : cur === 'flow' ? 'fp' : cur === 'world' ? null : 'lab'; };
   const start = () => { const r = window.RESUME; if (r && r.tab && has(r.tab)) { if (r.open) showTabs(); return r.tab; } return first(); };   // after an update you come back to the tab you were on
   // MARKET page: under the chart there is one thin line of tabs. Click a tab: its panel opens. Click the chart or the same tab: it closes. PIN keeps it open.
   const solo = /[?&]solo=/.test(location.search), pinned = () => !!LS.get('rod.tabpin', false), noBar = () => !!LS.get('rod.tabbar.off', false);   // noBar: the line of tabs itself is hidden

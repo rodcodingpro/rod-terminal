@@ -18,7 +18,7 @@
 
   // ---------- same symbol in every window
   let bc = null; try { bc = new BroadcastChannel('rod-sync'); } catch (e) { }
-  if (bc && typeof setSymbol === 'function' && !Q.get('solo') && !Q.get('full')) {   // the other full windows have their own symbol
+  if (bc && typeof setSymbol === 'function' && !Q.get('panel') && !Q.get('solo') && !Q.get('full')) {   // the other full windows and the panels of MY SCREENS have their own symbol
     const orig = setSymbol; let mute = false;
     setSymbol = function (s) { const r = orig.apply(this, arguments); if (!mute) { try { bc.postMessage({ sym: S.sym }); } catch (e) { } } return r; };
     bc.onmessage = e => { const m = e.data || {}; if (m.sym && m.sym !== S.sym) { mute = true; try { window.__symSync = true; setSymbol(m.sym); } finally { mute = false; window.__symSync = false; } } };
@@ -50,7 +50,7 @@
   }
   window.ROD_POPOUT = (ws, x, y) => ws === 'full' ? openFull() : popOut(ws, x, y);
 
-  if (POP) return;                                  // popped-out windows are not the place to drag from
+  if (POP || Q.get('panel')) return;                                  // popped-out windows are not the place to drag from
 
   // ---------- drag a workspace button out of the window
   const bar = document.getElementById('wsw'); if (!bar) return;
