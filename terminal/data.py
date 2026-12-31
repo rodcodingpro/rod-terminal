@@ -110,6 +110,7 @@ class MarketData:
     _down_until = 0.0
 
     _fast_pool = None
+    _cn_pool = None
 
     # Yahoo blocks an app that asks too much ("Too many requests"). Then every request stops for a moment, so the block ends sooner.
     _rl_until, _rl_wait = 0.0, 0
@@ -168,34 +169,58 @@ class MarketData:
                 cls._fails = 0
             raise TimeoutError(f"Yahoo took more than {timeout}s")
 
-    # -------------------------------------------------------------- backup prices: only when Yahoo's futures feed is frozen
-    # The same contracts from CNBC's one-minute candles (about a minute late). Used after 15 minutes without a new Yahoo price.
-    BACKUP = {"NQ=F": "@ND.1", "MNQ=F": "@ND.1", "ES=F": "@SP.1", "MES=F": "@SP.1"}
-    BACKUP_AFTER = 900
+    # -------------------------------------------------------------- CNBC and Yahoo together: the newest price always wins
+    # CNBC's one-minute candles are one or two minutes late for every market; Yahoo's free futures are ten minutes late or more and can
+    # freeze. When Yahoo is already fresh (crypto, currencies) CNBC is not even asked. Same contracts and prices, checked minute by minute.
+    FAST = {"NQ=F": "@ND.1", "MNQ=F": "@ND.1", "ES=F": "@SP.1", "MES=F": "@SP.1", "YM=F": "@DJ.1", "MYM=F": "@DJ.1", "RTY=F": "@TFS.1", "M2K=F": "@TFS.1",
+            "GC=F": "@GC.1", "MGC=F": "@GC.1", "SI=F": "@SI.1", "CL=F": "@CL.1", "MCL=F": "@CL.1", "HG=F": "@HG.1", "ZN=F": "@TY.1", "ZB=F": "@US.1",
+            "^VIX": ".VIX", "^VXN": ".VXN", "^VVIX": ".VVIX", "^NDX": ".NDX", "^GSPC": ".SPX", "^DJI": ".DJI", "^RUT": ".RUT", "^TNX": "US10Y",
+            "DX-Y.NYB": ".DXY", "BTC-USD": "BTC.CM=", "ETH-USD": "ETH.CM=", "EURUSD=X": "EUR=", "USDJPY=X": "JPY="}
+    FRESH = 75                                             # seconds: a Yahoo price this new is as good as CNBC's
 
-    def _backup_need(self, symbol, yahoo_time):
-        """True while Yahoo is frozen, and for 5 more minutes, so the chart does not jump between the two sources."""
-        if symbol not in self.BACKUP or self.demo:
-            return False
-        until, now = self.__dict__.setdefault("_bk_until", {}), time.time()
-        if now - (yahoo_time or 0) > self.BACKUP_AFTER:
-            until[symbol] = now + 300
-        return now < until.get(symbol, 0)
+    @classmethod
+    def _fast_code(cls, symbol):
+        """CNBC's name for this market, or None. US stocks and funds have the same name (BRK-B is BRK.B)."""
+        s = str(symbol or "")
+        return cls.FAST.get(s) or (s.replace("-", ".") if re.fullmatch(r"[A-Z]{1,5}(-[A-Z])?", s) else None)
 
-    def _backup_bars(self, symbol, days=1):
-        """One-minute candles from the backup, or None. A failure or an old answer is remembered for a minute."""
-        code, now = self.BACKUP[symbol], time.time()
-        store, locks = self.__dict__.setdefault("_bk", {}), self.__dict__.setdefault("_bk_locks", {})
+    @staticmethod
+    def _us_hours(symbol, pre=False):
+        """Stocks and US indices: CNBC is used only while they trade. Everything else trades around the clock."""
+        s = str(symbol)
+        if s.endswith(("=F", "=X", "-USD", ".NYB")):
+            return True
+        from zoneinfo import ZoneInfo
+        n = dt.datetime.now(ZoneInfo("America/New_York"))
+        m = n.hour * 60 + n.minute
+        return n.weekday() < 5 and ((240 <= m < 1204) if pre and s[0] != "^" else (570 <= m < 985))
+
+    @staticmethod
+    def _same_market(b, when, price):
+        """False when CNBC's price at that minute is not Yahoo's: another contract month or another company with the same letters."""
+        if not when or not price:
+            return True
+        x = b[(b.index >= pd.Timestamp(when - 180, unit="s", tz="UTC")) & (b.index <= pd.Timestamp(when + 60, unit="s", tz="UTC"))]
+        return not len(x) or float(x["Low"].min()) * 0.997 <= price <= float(x["High"].max()) * 1.003
+
+    def _fast_bars(self, symbol, days=1):
+        """One-minute candles from CNBC, or None. After the first answer only the newest minutes are asked for."""
+        code, now = self._fast_code(symbol), time.time()
+        store, locks = self.__dict__.setdefault("_fb", {}), self.__dict__.setdefault("_fb_locks", {})
         with locks.setdefault((code, days), threading.Lock()):
             hit = store.get((code, days))
             if hit and now < hit[0]:
                 return hit[1]
+            old = hit[1] if hit else None
             df, wait = None, 60
             try:
                 import requests
                 from zoneinfo import ZoneInfo
                 ny = dt.datetime.now(ZoneInfo("America/New_York"))
                 a, b = ny - dt.timedelta(days=days), ny + dt.timedelta(hours=1)
+                part = old is not None and now - old.index[-1].timestamp() < 3600
+                if part:
+                    a = old.index[-1].to_pydatetime() - dt.timedelta(minutes=5)
                 r = requests.get(f"https://ts-api.cnbc.com/harmony/app/bars/{code}/1M/{a:%Y%m%d%H%M%S}/{b:%Y%m%d%H%M%S}/adjusted/EST5EDT.json",
                                  headers={"User-Agent": "Mozilla/5.0"}, timeout=5)
                 r.raise_for_status()
@@ -207,60 +232,83 @@ class MarketData:
                                       index=pd.DatetimeIndex(idx))
                     df = df[~df.index.duplicated(keep="last")].sort_index().dropna(subset=["Open", "High", "Low", "Close"])
                     df = df[(df[["Open", "High", "Low", "Close"]] > 0).all(axis=1)]
+                    if part and len(df):
+                        df = pd.concat([old[old.index < df.index[0]], df])
+                        df = df[df.index >= df.index[-1] - pd.Timedelta(days=days)]
                     if df.empty:
                         df = None
                     elif now - df.index[-1].timestamp() < 600:
-                        wait = 8 if days <= 1 else 30
+                        wait = min(66, max(6, df.index[-1].timestamp() + 124 - now))      # the next candle is ready about 4 s after its minute ends
             except Exception as e:
-                self._fallback(f"backup {symbol}", e)
+                self._fallback(f"CNBC {symbol}", e)
+                wait = 20
+            if df is None and old is not None and now - old.index[-1].timestamp() < 3600:
+                df = old                                   # one failed answer: keep the candles we have, Yahoo wins as soon as it is newer
             store[(code, days)] = (time.time() + wait, df)
             return df
 
+    @staticmethod
+    def _bar_time(b):
+        return min(time.time(), b.index[-1].timestamp() + 59)
+
+    def _used(self, symbol, t):
+        if time.time() - t < 900:                          # not on weekends, when the last CNBC price is old too
+            self.__dict__.setdefault("_fb_used", {})[symbol] = time.time()
+
     def _fresh(self, q):
-        """The quote itself, or the backup price when Yahoo's is frozen and the backup really is newer."""
+        """The newest of the two prices."""
         s, yt = q.get("symbol"), float(q.get("time") or 0)
-        if s not in self.BACKUP or (not yt and q.get("last") and not q.get("error")) or not self._backup_need(s, yt):
+        if self.demo or not self._fast_code(s) or time.time() - yt < self.FRESH or not self._us_hours(s):
             return q
-        b = self._backup_bars(s)
-        if b is None:
+        b = self._fast_bars(s)
+        if b is None or not self._same_market(b, yt, q.get("last")):
             return q
-        t = min(time.time(), b.index[-1].timestamp() + 59)
-        if t <= yt + 60:
+        t = self._bar_time(b)
+        if t <= yt or (not yt and q.get("last") and time.time() - t > 600):
             return q
+        self._used(s, t)
         last, prev = float(b["Close"].iloc[-1]), q.get("prev_close") or 0
         out = {k: v for k, v in q.items() if k not in ("error", "stale")}
-        new = b[b.index.map(lambda i: i.timestamp()) > yt] if yt else b.tail(1)
+        new = b[b.index >= pd.Timestamp(yt, unit="s", tz="UTC").floor("min")] if yt else b.tail(1)
         hi, lo = float(new["High"].max()), float(new["Low"].min())
         out.update(last=last, change=last - prev if prev else 0.0, change_pct=last / prev - 1 if prev else 0.0, time=t, src="CNBC",
                    high=max(q.get("high") or hi, hi), low=min(q.get("low") or lo, lo), bid=None, ask=None, bid_size=None, ask_size=None)
         return out
 
     def _fresh_bars(self, symbol, interval, df):
-        """Yahoo's candles with the missing newest part added from the backup. df may be None when Yahoo sent nothing."""
+        """Yahoo's candles (the long history) with the newest part from CNBC. df may be None when Yahoo sent nothing."""
         if interval not in ("1m", "2m", "5m", "15m", "30m", "60m"):
             return df
-        yt = df.index[-1].timestamp() if df is not None and len(df) else 0
-        mins = int(interval[:-1])
-        seen = (self._lastq.get(symbol) or {}).get("time") or time.time()      # a long candle hides a frozen feed: look at the last Yahoo price too
-        if not self._backup_need(symbol, min(seen, yt + (mins - 1) * 60) if yt else 0):
+        yt, mins = df.index[-1].timestamp() if df is not None and len(df) else 0, int(interval[:-1])
+        seen = float((self._lastq.get(symbol) or {}).get("time") or 0)               # a candle carries the time it started: the last price tells how fresh Yahoo is
+        if yt and (time.time() - max(yt, seen) < self.FRESH or not self._us_hours(symbol, True)):
             return df
-        b = self._backup_bars(symbol, 1 if yt and time.time() - yt < 72000 else 8)
-        if b is None:
+        b = self._fast_bars(symbol, 1 if yt and time.time() - yt < 72000 else 8)
+        if b is not None and not symbol.endswith(("=F", "=X", "-USD", ".NYB")):       # the same hours as Yahoo: 4:00 to 20:00, indices 9:30 to 16:15
+            m = b.index.hour * 60 + b.index.minute
+            b = b[((m >= 570) & (m < 976)) if symbol[0] == "^" else ((m >= 240) & (m < 1200))]
+        if b is None or b.empty or self._bar_time(b) <= yt or not self._same_market(b, yt, float(df["Close"].iloc[-1]) if yt else 0):
             return df
+        t = self._bar_time(b)
+        if yt:
+            df = df.tz_convert(b.index.tz)
+            whole = df.index[(df.index.second == 0) & (df.index <= df.index[-1])]
+            cut = whole[-1] if len(whole) else df.index[-1].floor("min")      # the last candle with a clean start: it may be half finished, so CNBC redraws it
+            if b.index[0] > cut:
+                return df
+            b = b[b.index >= cut]
         if mins > 1:
-            b = b.resample(f"{mins}min", origin="start_day", label="left").agg(
+            b = b.resample(f"{mins}min", origin=cut if yt else "start_day", label="left").agg(
                 {"Open": "first", "High": "max", "Low": "min", "Close": "last", "Volume": "sum"}).dropna(subset=["Close"])
-        if not yt:
-            return b
-        df = df.tz_convert(b.index.tz)
-        cut = df.index[-1].floor(f"{mins}min")            # Yahoo's last candle may be half finished: take that one from the backup too
-        add = b[b.index >= cut]
-        if add.empty or b.index[-1] < cut or b.index[0] > cut:
+        if b.empty:
             return df
-        return pd.concat([df[df.index < cut], add])
+        if yt:
+            b = pd.concat([df[df.index < cut], b])
+        self._used(symbol, t)
+        return b
 
-    def backup_on(self, symbol):
-        return "CNBC" if symbol in self.BACKUP and time.time() < self.__dict__.get("_bk_until", {}).get(symbol, 0) else ""
+    def fast_on(self, symbol):
+        return "CNBC" if time.time() - self.__dict__.get("_fb_used", {}).get(symbol, 0) < 60 else ""
 
     def _fallback(self, what: str, exc: Exception):
         msg = f"{dt.datetime.now():%H:%M:%S} {what}: {type(exc).__name__}: {exc}"
@@ -466,7 +514,18 @@ class MarketData:
                 res.append({**self._lastq[x], "error": "stale", "stale": True})
             else:
                 res.append({"symbol": x, "last": 0.0, "prev_close": 0.0, "change": 0.0, "change_pct": 0.0, "high": 0.0, "low": 0.0, "volume": 0, "demo": False, "error": "no data yet"})
-        return [self._fresh(q) for q in res]
+        late = [i for i, q in enumerate(res) if self._fast_code(q.get("symbol")) and time.time() - float(q.get("time") or 0) >= self.FRESH and self._us_hours(q["symbol"])]
+        if late:                                           # several at the same time, so one slow answer does not hold the list
+            from concurrent.futures import ThreadPoolExecutor
+            if MarketData._cn_pool is None:
+                MarketData._cn_pool = ThreadPoolExecutor(max_workers=8)
+            jobs, end = {i: MarketData._cn_pool.submit(self._fresh, res[i]) for i in late}, time.time() + 4
+            for i, j in jobs.items():
+                try:
+                    res[i] = j.result(timeout=max(0.05, end - time.time()))
+                except Exception:
+                    pass                                   # not ready yet: Yahoo's price now, CNBC's on the next refresh
+        return res
 
     # -------------------------------------------------------------- bars
     # Yahoo only serves these intervals; anything else (3m, 10m, 2h, 4h, 2d, 2wk, 6mo...) is built by resampling
@@ -516,9 +575,11 @@ class MarketData:
                     pass
                 else:
                     chain = [period]
-                for per in chain:
-                    if symbol in self.BACKUP and per != chain[0] and self.backup_on(symbol):
-                        break                              # the backup has these candles: do not ask Yahoo again and again
+                    if symbol.endswith("=F") and self._fast_code(symbol) and period not in ("7d", "8d") and (symbol, interval, period) not in self.__dict__.get("_yhist", {}):
+                        chain = [period] * 3               # the long history only exists at Yahoo: ask again when the answer is empty
+                for n_try, per in enumerate(chain):
+                    if n_try and per != chain[0] and self.fast_on(symbol):
+                        break                              # CNBC has these candles: do not ask Yahoo again and again
                     d0 = self._yfast(lambda per=per: yf.Ticker(symbol).history(period=per, interval=interval, prepost=True, auto_adjust=False, timeout=12), 15)
                     if d0 is None or d0.empty or "Close" not in d0.columns:
                         continue
@@ -526,9 +587,14 @@ class MarketData:
                     if not d0.empty:
                         df = d0
                         break
-                if symbol in self.BACKUP:
+                if self._fast_code(symbol):
                     if df is not None and df.index.tz is None:
                         df.index = df.index.tz_localize("America/New_York")
+                    keep = self.__dict__.setdefault("_yhist", {})
+                    if df is not None:
+                        keep[(symbol, interval, period)] = df
+                    else:                                  # Yahoo sent nothing this time: its last good history, so a long chart does not shrink
+                        df = keep.get((symbol, interval, period))
                     df = self._fresh_bars(symbol, interval, df)
                 if df is None or df.empty:
                     raise ValueError("no data returned")
