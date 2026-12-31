@@ -84,7 +84,7 @@ class API:
         out = {"symbol": s, "interval": iv, "t": [int(t.timestamp()) for t in df.index],
                "o": df["Open"], "h": df["High"], "l": df["Low"], "c": df["Close"], "v": df["Volume"]}
         if intraday:
-            out["src"] = self.md.backup_on(s) if len(df) and time.time() - df.index[-1].timestamp() < 7200 else ""
+            out["src"] = self.md.fast_on(s)
             v = A.session_vwap(df, futures=s.endswith("=F"))
             out.update({k: v[k] for k in ("vwap", "up1", "dn1", "up2", "dn2")})
             out["sess"] = pd.factorize(A.session_keys(df.index, s.endswith("=F")))[0].tolist()
