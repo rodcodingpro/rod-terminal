@@ -1,0 +1,41 @@
+name: Test Mac build
+on:
+  push:
+    branches: [mac11-test]
+permissions:
+  contents: read
+env:
+  PYI: --noconfirm --collect-all yfinance --hidden-import scipy.special._cdflib --hidden-import scipy.optimize --hidden-import scipy.stats --exclude-module tkinter --exclude-module matplotlib --exclude-module IPython --exclude-module pytest
+jobs:
+  mac:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: macos-latest, name: RodTerminal-Mac.zip, plat: macosx_12_0_arm64, min: 12 }          # Apple chips: M1, M2, M3, M4 (macOS 12 or newer)
+          - { os: macos-15-intel, name: RodTerminal-Mac-Intel.zip, plat: macosx_11_0_x86_64, min: 11 }  # older Intel Macs (macOS 11 or newer)
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12', cache: pip, cache-dependency-path: requirements.txt }
+      # Ask for libraries made for older macOS versions; otherwise pip picks ones that only run on this build machine's macOS.
+      - run: |
+          pip install pyinstaller
+          pip install --upgrade --target "$(python -c 'import sysconfig; print(sysconfig.get_path("purelib"))')" --platform ${{ matrix.plat }} --only-binary=:all: -r requirements.txt
+      - run: python -m PyInstaller $PYI --name RodTerminal --add-data "web:web" --add-data "assets:assets" run.py
+      - run: python installer/checkmac.py dist/RodTerminal ${{ matrix.min }}
+      - name: Mac helper (removes the macOS download block and opens the app)
+        run: |
+          printf '#!/bin/bash\ncd "$(dirname "$0")/RodTerminal"\nxattr -cr . 2>/dev/null\nchmod +x RodTerminal\n./RodTerminal\n' > dist/Open-Rod-Terminal.command
+          chmod +x dist/Open-Rod-Terminal.command
+          printf 'MAC: 1) unzip. 2) Open Terminal and type:  xattr -cr ~/Downloads/RodTerminal*  then open the file Open-Rod-Terminal.command (right-click > Open the first time).\nThe app opens in your browser.\n' > dist/READ-ME-MAC.txt
+      - run: cd dist && zip -qr ../${{ matrix.name }} RodTerminal Open-Rod-Terminal.command READ-ME-MAC.txt
+      - name: Start the app and open its pages
+        run: |
+          dist/RodTerminal/RodTerminal --demo --no-browser --no-login --port 8799 > app.log 2>&1 &
+          for i in $(seq 1 45); do curl -sf -o page.html http://127.0.0.1:8799/ && break; sleep 1; done
+          cat app.log; test -s page.html && grep -i -m1 "<title" page.html
+          curl -sf -o app.js http://127.0.0.1:8799/app.js && test -s app.js && echo "app page and script load"
+      - uses: actions/upload-artifact@v4
+        with: { name: "${{ matrix.name }}", path: "${{ matrix.name }}", retention-days: 5 }
